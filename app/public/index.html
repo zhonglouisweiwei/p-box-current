@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#8b5cf6" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="P-BOX" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>P-BOX</title>
+  <!-- 预防白屏闪烁：在 CSS 加载前设置基础背景 -->
+  <style>
+    html,
+    body,
+    #root {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+    }
+
+    /* 默认深色背景防止白屏 */
+    html {
+      background: #050505;
+    }
+
+    /* 毛玻璃主题背景图片 */
+    html.theme-apple-glass {
+      background: url('/bg-glass.jpg') no-repeat center center fixed;
+      background-size: cover;
+    }
+  </style>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script type="module" crossorigin src="/assets/index-v4kyR-3v.js"></script>
+  <link rel="modulepreload" crossorigin href="/assets/vendor-react-Dip7KHjo.js">
+  <link rel="modulepreload" crossorigin href="/assets/vendor-ui-DGAIwusz.js">
+  <link rel="modulepreload" crossorigin href="/assets/vendor-utils-etQd-c06.js">
+  <link rel="stylesheet" crossorigin href="/assets/index-o5h4yja6.css">
+</head>
+
+<body>
+  <!-- 主题预加载：在 React 渲染前应用主题类 -->
+  <script>
+    (function () {
+      try {
+        var stored = localStorage.getItem('p-box-theme-v2');
+        if (stored) {
+          var parsed = JSON.parse(stored);
+          if (parsed.state && parsed.state.themeStyle) {
+            document.documentElement.classList.add('theme-' + parsed.state.themeStyle);
+          }
+        }
+      } catch (e) { }
+    })();
+  </script>
+  <div id="root"></div>
+</body>
+
+</html>

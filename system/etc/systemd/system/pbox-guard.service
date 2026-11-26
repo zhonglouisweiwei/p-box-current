@@ -1,0 +1,8 @@
+[Unit]
+Description=P-BOX guard: Cloudflare-aware failover and subscription retry
+After=p-box.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/sbin/pbox-guard.py

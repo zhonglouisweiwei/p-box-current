@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for new P-BOX cores once a day
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=24h
+AccuracySec=10min
+
+[Install]
+WantedBy=timers.target

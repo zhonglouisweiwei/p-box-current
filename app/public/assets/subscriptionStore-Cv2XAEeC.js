@@ -1,0 +1,1 @@
+import{c as n}from"./vendor-utils-etQd-c06.js";const a=n((s,r)=>({lastUpdateTime:0,listeners:new Set,notifyUpdate:()=>{const e=Date.now();s({lastUpdateTime:e}),r().listeners.forEach(t=>{try{t()}catch(o){console.error("Subscription listener error:",o)}})},subscribe:e=>{const t=r().listeners;return t.add(e),()=>{t.delete(e)}}}));export{a as u};

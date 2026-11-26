@@ -1,0 +1,12 @@
+[Unit]
+Description=P-BOX core version endpoint replacement
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/sbin/pbox-version-mock.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

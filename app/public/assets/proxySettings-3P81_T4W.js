@@ -1,0 +1,1 @@
+import{a as t}from"./index-v4kyR-3v.js";const r={getSettings:()=>t.get("/proxy/settings"),updateSettings:e=>t.put("/proxy/settings",e),patchSettings:e=>t.patch("/proxy/settings",e),resetSettings:()=>t.post("/proxy/settings/reset"),getPresets:()=>t.get("/proxy/settings/presets"),applyPreset:e=>t.post("/proxy/settings/apply-preset",{presetId:e})};export{r as p};

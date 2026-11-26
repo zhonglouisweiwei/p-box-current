@@ -1,0 +1,951 @@
+{
+  "proxyGroups": [
+    {
+      "name": "自动选择",
+      "type": "url-test",
+      "icon": "zap",
+      "description": "Auto speed test to select lowest latency node",
+      "enabled": true,
+      "proxies": [],
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": 300,
+      "tolerance": 50,
+      "lazy": true,
+      "useAll": true
+    },
+    {
+      "name": "故障转移",
+      "type": "fallback",
+      "icon": "shield",
+      "description": "Check node availability in order, auto switch to available node",
+      "enabled": true,
+      "proxies": [
+        "香港节点",
+        "台湾节点",
+        "日本节点",
+        "新加坡节点",
+        "美国节点",
+        "手动节点"
+      ],
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": 300,
+      "tolerance": 150,
+      "lazy": true
+    },
+    {
+      "name": "负载均衡",
+      "type": "load-balance",
+      "icon": "layers",
+      "description": "Multi-node load balancing for high bandwidth scenarios",
+      "enabled": true,
+      "proxies": [],
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": 300,
+      "strategy": "consistent-hashing",
+      "lazy": true,
+      "useAll": true
+    },
+    {
+      "name": "节点选择",
+      "type": "select",
+      "icon": "rocket",
+      "description": "Manually select proxy node, default outbound for all routing",
+      "enabled": true,
+      "proxies": [
+        "自动选择",
+        "故障转移",
+        "香港节点",
+        "台湾节点",
+        "日本节点",
+        "新加坡节点",
+        "美国节点",
+        "手动节点",
+        "其他节点",
+        "DIRECT"
+      ]
+    },
+    {
+      "name": "全球直连",
+      "type": "select",
+      "icon": "target",
+      "description": "Domestic websites, private network direct connection",
+      "enabled": true,
+      "proxies": [
+        "DIRECT",
+        "节点选择"
+      ]
+    },
+    {
+      "name": "AI服务",
+      "type": "select",
+      "icon": "bot",
+      "description": "ChatGPT, Claude, Gemini and other AI services",
+      "enabled": true,
+      "proxies": [
+        "节点选择",
+        "美国节点",
+        "日本节点",
+        "新加坡节点",
+        "台湾节点",
+        "手动节点",
+        "自动选择"
+      ]
+    },
+    {
+      "name": "国外媒体",
+      "type": "select",
+      "icon": "globe",
+      "description": "YouTube, Spotify, TikTok, etc.",
+      "enabled": true,
+      "proxies": [
+        "节点选择",
+        "香港节点",
+        "台湾节点",
+        "日本节点",
+        "新加坡节点",
+        "美国节点",
+        "手动节点",
+        "自动选择"
+      ]
+    },
+    {
+      "name": "Netflix",
+      "type": "select",
+      "icon": "film",
+      "description": "Netflix streaming media",
+      "enabled": true,
+      "proxies": [
+        "节点选择",
+        "新加坡节点",
+        "香港节点",
+        "台湾节点",
+        "日本节点",
+        "美国节点",
+        "手动节点",
+        "自动选择"
+      ]
+    },
+    {
+      "name": "电报消息",
+      "type": "select",
+      "icon": "message-circle",
+      "description": "Telegram messaging service",
+      "enabled": true,
+      "proxies": [
+        "节点选择",
+        "香港节点",
+        "台湾节点",
+        "新加坡节点",
+        "手动节点",
+        "自动选择"
+      ]
+    },
+    {
+      "name": "谷歌服务",
+      "type": "select",
+      "icon": "search",
+      "description": "Google Search, Gmail, Google Drive, etc.",
+      "enabled": true,
+      "proxies": [
+        "节点选择",
+        "香港节点",
+        "台湾节点",
+        "日本节点",
+        "美国节点",
+        "手动节点",
+        "自动选择"
+      ]
+    },
+    {
+      "name": "推特消息",
+      "type": "select",
+      "icon": "twitter",
+      "description": "Twitter/X social platform",
+      "enabled": true,
+      "proxies": [
+        "节点选择",
+        "香港节点",
+        "台湾节点",
+        "日本节点",
+        "美国节点",
+        "手动节点",
+        "自动选择"
+      ]
+    },
+    {
+      "name": "脸书服务",
+      "type": "select",
+      "icon": "facebook",
+      "description": "Facebook, Instagram, WhatsApp",
+      "enabled": true,
+      "proxies": [
+        "节点选择",
+        "香港节点",
+        "台湾节点",
+        "美国节点",
+        "手动节点",
+        "自动选择"
+      ]
+    },
+    {
+      "name": "游戏平台",
+      "type": "fallback",
+      "icon": "gamepad-2",
+      "description": "Steam, Epic, PlayStation, Xbox gaming platforms",
+      "enabled": true,
+      "proxies": [
+        "香港节点",
+        "台湾节点",
+        "日本节点",
+        "手动节点",
+        "DIRECT"
+      ],
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": 300,
+      "tolerance": 100,
+      "lazy": true
+    },
+    {
+      "name": "哔哩哔哩",
+      "type": "select",
+      "icon": "tv",
+      "description": "Bilibili, HK/TW region unlock",
+      "enabled": true,
+      "proxies": [
+        "DIRECT",
+        "香港节点",
+        "台湾节点",
+        "手动节点"
+      ]
+    },
+    {
+      "name": "下载工具",
+      "type": "select",
+      "icon": "download",
+      "description": "BT/PT download tools, recommend direct or load-balance for speed",
+      "enabled": true,
+      "proxies": [
+        "DIRECT",
+        "负载均衡",
+        "节点选择",
+        "手动节点"
+      ]
+    },
+    {
+      "name": "GitHub",
+      "type": "select",
+      "icon": "github",
+      "description": "GitHub code hosting platform",
+      "enabled": true,
+      "proxies": [
+        "节点选择",
+        "DIRECT",
+        "手动节点",
+        "自动选择"
+      ]
+    },
+    {
+      "name": "微软服务",
+      "type": "select",
+      "icon": "square",
+      "description": "Microsoft 365, OneDrive, Azure, etc.",
+      "enabled": true,
+      "proxies": [
+        "DIRECT",
+        "节点选择",
+        "香港节点",
+        "美国节点",
+        "手动节点"
+      ]
+    },
+    {
+      "name": "苹果服务",
+      "type": "select",
+      "icon": "apple",
+      "description": "Apple services, App Store, iCloud",
+      "enabled": true,
+      "proxies": [
+        "DIRECT",
+        "节点选择",
+        "美国节点",
+        "手动节点"
+      ]
+    },
+    {
+      "name": "广告拦截",
+      "type": "select",
+      "icon": "ban",
+      "description": "Block ads, privacy tracking, malicious sites",
+      "enabled": true,
+      "proxies": [
+        "REJECT",
+        "DIRECT"
+      ]
+    },
+    {
+      "name": "漏网之鱼",
+      "type": "select",
+      "icon": "fish",
+      "description": "Traffic not matching any rule",
+      "enabled": true,
+      "proxies": [
+        "节点选择",
+        "自动选择",
+        "手动节点",
+        "DIRECT"
+      ]
+    },
+    {
+      "name": "香港节点",
+      "type": "url-test",
+      "icon": "flag",
+      "description": "Hong Kong nodes auto select",
+      "enabled": true,
+      "proxies": [],
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": 300,
+      "tolerance": 100,
+      "lazy": true,
+      "filter": "(?i)香港|沪港|呼港|中港|HKT|HKBN|HGC|WTT|CMI|穗港|广港|京港|🇭🇰|HK|Hongkong|Hong Kong|HongKong|HONG KONG",
+      "useAll": true
+    },
+    {
+      "name": "台湾节点",
+      "type": "url-test",
+      "icon": "flag",
+      "description": "Taiwan nodes auto select",
+      "enabled": true,
+      "proxies": [],
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": 300,
+      "tolerance": 100,
+      "lazy": true,
+      "filter": "(?i)台湾|台灣|臺灣|台北|台中|新北|彰化|CHT|HINET|🇹🇼|TW|Taiwan|TAIWAN",
+      "useAll": true
+    },
+    {
+      "name": "日本节点",
+      "type": "url-test",
+      "icon": "flag",
+      "description": "Japan nodes auto select",
+      "enabled": true,
+      "proxies": [],
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": 300,
+      "tolerance": 100,
+      "lazy": true,
+      "filter": "(?i)日本|东京|東京|大阪|埼玉|京日|苏日|沪日|广日|上日|穗日|川日|中日|泉日|杭日|深日|🇯🇵|JP|Japan|JAPAN",
+      "useAll": true
+    },
+    {
+      "name": "新加坡节点",
+      "type": "url-test",
+      "icon": "flag",
+      "description": "Singapore nodes auto select",
+      "enabled": true,
+      "proxies": [],
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": 300,
+      "tolerance": 100,
+      "lazy": true,
+      "filter": "(?i)新加坡|狮城|獅城|沪新|京新|泉新|穗新|深新|杭新|广新|廣新|滬新|🇸🇬|SG|Singapore|SINGAPORE",
+      "useAll": true
+    },
+    {
+      "name": "美国节点",
+      "type": "url-test",
+      "icon": "flag",
+      "description": "US nodes auto select",
+      "enabled": true,
+      "proxies": [],
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": 300,
+      "tolerance": 100,
+      "lazy": true,
+      "filter": "(?i)美国|美國|京美|硅谷|凤凰城|洛杉矶|西雅图|圣何塞|芝加哥|哥伦布|纽约|广美|🇺🇸|US|USA|America|United States",
+      "useAll": true
+    },
+    {
+      "name": "手动节点",
+      "type": "select",
+      "icon": "plus-circle",
+      "description": "Manually added nodes",
+      "enabled": true,
+      "proxies": [],
+      "filter": "__MANUAL__",
+      "useAll": true
+    },
+    {
+      "name": "其他节点",
+      "type": "select",
+      "icon": "globe",
+      "description": "Other region nodes",
+      "enabled": true,
+      "proxies": [],
+      "useAll": true
+    },
+    {
+      "name": "交易所",
+      "type": "select",
+      "icon": "globe",
+      "description": "交易所",
+      "enabled": true,
+      "proxies": [
+        "节点选择",
+        "DIRECT",
+        "日本节点"
+      ],
+      "useAll": true
+    },
+    {
+      "name": "GLOBAL",
+      "type": "select",
+      "icon": "globe",
+      "description": "Global proxy mode default outbound, contains all policy groups",
+      "enabled": true,
+      "proxies": [
+        "节点选择",
+        "自动选择",
+        "故障转移",
+        "香港节点",
+        "台湾节点",
+        "日本节点",
+        "新加坡节点",
+        "美国节点",
+        "手动节点",
+        "其他节点",
+        "DIRECT"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "type": "RULE-SET",
+      "payload": "private-domain",
+      "proxy": "全球直连",
+      "noResolve": false,
+      "enabled": true,
+      "description": "私有网络域名直连"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "private-ip",
+      "proxy": "全球直连",
+      "noResolve": true,
+      "enabled": true,
+      "description": "私有网络 IP 直连"
+    },
+    {
+      "type": "DOMAIN",
+      "payload": "ghfast.top",
+      "proxy": "全球直连",
+      "noResolve": false,
+      "enabled": true,
+      "description": "GitHub代理直连"
+    },
+    {
+      "type": "DOMAIN",
+      "payload": "ghproxy.link",
+      "proxy": "全球直连",
+      "noResolve": false,
+      "enabled": true,
+      "description": "GitHub代理直连"
+    },
+    {
+      "type": "DOMAIN",
+      "payload": "gh-proxy.com",
+      "proxy": "全球直连",
+      "noResolve": false,
+      "enabled": true,
+      "description": "GitHub代理直连"
+    },
+    {
+      "type": "DOMAIN",
+      "payload": "ghps.cc",
+      "proxy": "全球直连",
+      "noResolve": false,
+      "enabled": true,
+      "description": "GitHub代理直连"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "ads-domain",
+      "proxy": "广告拦截",
+      "noResolve": false,
+      "enabled": true,
+      "description": "广告域名拦截"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "ai-domain",
+      "proxy": "AI服务",
+      "noResolve": false,
+      "enabled": true,
+      "description": "AI 平台代理"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "telegram-domain",
+      "proxy": "电报消息",
+      "noResolve": false,
+      "enabled": true,
+      "description": "Telegram 域名"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "telegram-ip",
+      "proxy": "电报消息",
+      "noResolve": true,
+      "enabled": true,
+      "description": "Telegram IP"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "twitter-domain",
+      "proxy": "推特消息",
+      "noResolve": false,
+      "enabled": true,
+      "description": "Twitter 域名"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "twitter-ip",
+      "proxy": "推特消息",
+      "noResolve": true,
+      "enabled": true,
+      "description": "Twitter IP"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "facebook-domain",
+      "proxy": "脸书服务",
+      "noResolve": false,
+      "enabled": true,
+      "description": "Facebook 域名"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "youtube-domain",
+      "proxy": "国外媒体",
+      "noResolve": false,
+      "enabled": true,
+      "description": "YouTube 域名"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "netflix-domain",
+      "proxy": "Netflix",
+      "noResolve": false,
+      "enabled": true,
+      "description": "Netflix 域名"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "spotify-domain",
+      "proxy": "国外媒体",
+      "noResolve": false,
+      "enabled": true,
+      "description": "Spotify 域名"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "tiktok-domain",
+      "proxy": "国外媒体",
+      "noResolve": false,
+      "enabled": true,
+      "description": "TikTok 域名"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "bilibili-domain",
+      "proxy": "哔哩哔哩",
+      "noResolve": false,
+      "enabled": true,
+      "description": "哔哩哔哩域名"
+    },
+    {
+      "type": "AND",
+      "payload": "(NETWORK,udp),(DST-PORT,6881-6889)",
+      "proxy": "下载工具",
+      "noResolve": false,
+      "enabled": true,
+      "description": "BT UDP 端口"
+    },
+    {
+      "type": "DST-PORT",
+      "payload": "51413",
+      "proxy": "下载工具",
+      "noResolve": false,
+      "enabled": true,
+      "description": "qBittorrent/Transmission 默认端口"
+    },
+    {
+      "type": "DST-PORT",
+      "payload": "8999",
+      "proxy": "下载工具",
+      "noResolve": false,
+      "enabled": true,
+      "description": "Transmission WebUI"
+    },
+    {
+      "type": "DOMAIN-SUFFIX",
+      "payload": "tracker.openbittorrent.com",
+      "proxy": "下载工具",
+      "noResolve": false,
+      "enabled": true,
+      "description": "公共 BT Tracker"
+    },
+    {
+      "type": "DOMAIN-SUFFIX",
+      "payload": "tracker.opentrackr.org",
+      "proxy": "下载工具",
+      "noResolve": false,
+      "enabled": true,
+      "description": "公共 BT Tracker"
+    },
+    {
+      "type": "DOMAIN-KEYWORD",
+      "payload": "tracker",
+      "proxy": "下载工具",
+      "noResolve": false,
+      "enabled": true,
+      "description": "Tracker 关键词"
+    },
+    {
+      "type": "DOMAIN-KEYWORD",
+      "payload": "torrent",
+      "proxy": "下载工具",
+      "noResolve": false,
+      "enabled": true,
+      "description": "Torrent 关键词"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "google-domain",
+      "proxy": "谷歌服务",
+      "noResolve": false,
+      "enabled": true,
+      "description": "谷歌域名"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "google-ip",
+      "proxy": "谷歌服务",
+      "noResolve": true,
+      "enabled": true,
+      "description": "谷歌 IP"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "github-domain",
+      "proxy": "GitHub",
+      "noResolve": false,
+      "enabled": true,
+      "description": "GitHub 域名"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "microsoft-domain",
+      "proxy": "微软服务",
+      "noResolve": false,
+      "enabled": true,
+      "description": "微软域名"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "apple-domain",
+      "proxy": "苹果服务",
+      "noResolve": false,
+      "enabled": true,
+      "description": "苹果域名"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "steam-domain",
+      "proxy": "游戏平台",
+      "noResolve": false,
+      "enabled": true,
+      "description": "Steam 域名"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "epic-domain",
+      "proxy": "游戏平台",
+      "noResolve": false,
+      "enabled": true,
+      "description": "Epic Games 域名"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "cn-domain",
+      "proxy": "全球直连",
+      "noResolve": false,
+      "enabled": true,
+      "description": "国内域名直连"
+    },
+    {
+      "type": "RULE-SET",
+      "payload": "geolocation-!cn",
+      "proxy": "节点选择",
+      "noResolve": false,
+      "enabled": true,
+      "description": "国外域名代理"
+    },
+    {
+      "type": "GEOIP",
+      "payload": "LAN",
+      "proxy": "全球直连",
+      "noResolve": true,
+      "enabled": true,
+      "description": "局域网直连"
+    },
+    {
+      "type": "GEOIP",
+      "payload": "CN",
+      "proxy": "全球直连",
+      "noResolve": false,
+      "enabled": true,
+      "description": "国内 IP 直连"
+    },
+    {
+      "type": "MATCH",
+      "payload": "",
+      "proxy": "漏网之鱼",
+      "noResolve": false,
+      "enabled": true,
+      "description": "未匹配流量"
+    }
+  ],
+  "ruleProviders": [
+    {
+      "name": "private-domain",
+      "type": "http",
+      "behavior": "domain",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geosite/private.mrs",
+      "path": "/opt/p-box/data/ruleset/private-domain.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "Private network domains"
+    },
+    {
+      "name": "private-ip",
+      "type": "http",
+      "behavior": "ipcidr",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geoip/private.mrs",
+      "path": "/opt/p-box/data/ruleset/private-ip.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "Private network IP"
+    },
+    {
+      "name": "ads-domain",
+      "type": "http",
+      "behavior": "domain",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geosite/category-ads-all.mrs",
+      "path": "/opt/p-box/data/ruleset/ads-domain.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "Ad domains"
+    },
+    {
+      "name": "ai-domain",
+      "type": "http",
+      "behavior": "domain",
+      "url": "https://testingcf.jsdelivr.net/gh/QuixoticHeart/rule-set@ruleset/meta/domain/ai.mrs",
+      "path": "/opt/p-box/data/ruleset/ai-domain.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "AI platform domains (OpenAI, Claude, Gemini)"
+    },
+    {
+      "name": "telegram-domain",
+      "type": "http",
+      "behavior": "domain",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geosite/telegram.mrs",
+      "path": "/opt/p-box/data/ruleset/telegram-domain.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "Telegram domains"
+    },
+    {
+      "name": "telegram-ip",
+      "type": "http",
+      "behavior": "ipcidr",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geoip/telegram.mrs",
+      "path": "/opt/p-box/data/ruleset/telegram-ip.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "Telegram IP"
+    },
+    {
+      "name": "twitter-domain",
+      "type": "http",
+      "behavior": "domain",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geosite/twitter.mrs",
+      "path": "/opt/p-box/data/ruleset/twitter-domain.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "Twitter/X domains"
+    },
+    {
+      "name": "twitter-ip",
+      "type": "http",
+      "behavior": "ipcidr",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geoip/twitter.mrs",
+      "path": "/opt/p-box/data/ruleset/twitter-ip.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "Twitter/X IP"
+    },
+    {
+      "name": "facebook-domain",
+      "type": "http",
+      "behavior": "domain",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geosite/facebook.mrs",
+      "path": "/opt/p-box/data/ruleset/facebook-domain.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "Facebook domains"
+    },
+    {
+      "name": "youtube-domain",
+      "type": "http",
+      "behavior": "domain",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geosite/youtube.mrs",
+      "path": "/opt/p-box/data/ruleset/youtube-domain.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "YouTube domains"
+    },
+    {
+      "name": "netflix-domain",
+      "type": "http",
+      "behavior": "domain",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geosite/netflix.mrs",
+      "path": "/opt/p-box/data/ruleset/netflix-domain.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "Netflix domains"
+    },
+    {
+      "name": "spotify-domain",
+      "type": "http",
+      "behavior": "domain",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geosite/spotify.mrs",
+      "path": "/opt/p-box/data/ruleset/spotify-domain.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "Spotify domains"
+    },
+    {
+      "name": "tiktok-domain",
+      "type": "http",
+      "behavior": "domain",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geosite/tiktok.mrs",
+      "path": "/opt/p-box/data/ruleset/tiktok-domain.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "TikTok domains"
+    },
+    {
+      "name": "bilibili-domain",
+      "type": "http",
+      "behavior": "domain",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geosite/bilibili.mrs",
+      "path": "/opt/p-box/data/ruleset/bilibili-domain.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "Bilibili domains"
+    },
+    {
+      "name": "google-domain",
+      "type": "http",
+      "behavior": "domain",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geosite/google.mrs",
+      "path": "/opt/p-box/data/ruleset/google-domain.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "Google domains"
+    },
+    {
+      "name": "google-ip",
+      "type": "http",
+      "behavior": "ipcidr",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geoip/google.mrs",
+      "path": "/opt/p-box/data/ruleset/google-ip.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "Google IP"
+    },
+    {
+      "name": "github-domain",
+      "type": "http",
+      "behavior": "domain",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geosite/github.mrs",
+      "path": "/opt/p-box/data/ruleset/github-domain.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "GitHub domains"
+    },
+    {
+      "name": "microsoft-domain",
+      "type": "http",
+      "behavior": "domain",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geosite/microsoft.mrs",
+      "path": "/opt/p-box/data/ruleset/microsoft-domain.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "Microsoft domains"
+    },
+    {
+      "name": "apple-domain",
+      "type": "http",
+      "behavior": "domain",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geosite/apple.mrs",
+      "path": "/opt/p-box/data/ruleset/apple-domain.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "Apple domains"
+    },
+    {
+      "name": "steam-domain",
+      "type": "http",
+      "behavior": "domain",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geosite/steam.mrs",
+      "path": "/opt/p-box/data/ruleset/steam-domain.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "Steam domains"
+    },
+    {
+      "name": "epic-domain",
+      "type": "http",
+      "behavior": "domain",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geosite/epicgames.mrs",
+      "path": "/opt/p-box/data/ruleset/epic-domain.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "Epic Games domains"
+    },
+    {
+      "name": "cn-domain",
+      "type": "http",
+      "behavior": "domain",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geosite/cn.mrs",
+      "path": "/opt/p-box/data/ruleset/cn-domain.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "Domestic domains"
+    },
+    {
+      "name": "geolocation-!cn",
+      "type": "http",
+      "behavior": "domain",
+      "url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo-lite/geosite/geolocation-!cn.mrs",
+      "path": "/opt/p-box/data/ruleset/proxy-domain.mrs",
+      "interval": 86400,
+      "format": "mrs",
+      "description": "Foreign domains"
+    }
+  ]
+}

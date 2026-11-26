@@ -1,0 +1,75 @@
+#!/bin/bash
+set -eu
+umask 077
+
+BASE="$(cd "$(dirname "$0")" && pwd)"
+REAL_NAME="$(cat "$BASE/sing-box-real")"
+case "$REAL_NAME" in
+  sing-box-[0-9]*)
+    case "$REAL_NAME" in */*) exit 1 ;; esac
+    ;;
+  *) echo "Invalid sing-box core pointer" >&2; exit 1 ;;
+esac
+REAL="$BASE/$REAL_NAME"
+MAIN_CONFIG=/opt/p-box/data/configs/singbox-config.json
+MAIN_OUTPUT=/run/pbox-singbox-translated.json
+TRANSLATOR=/usr/local/sbin/pbox-cfg-translate.py
+
+cmd="${1:-}"
+case "$cmd" in run|check) ;; *) exec "$REAL" "$@" ;; esac
+
+args=("$@")
+config_index=-1
+prefix=""
+cfg=""
+for ((i=1; i<${#args[@]}; i++)); do
+  case "${args[i]}" in
+    -c|--config)
+      ((i+=1))
+      cfg="${args[i]:-}"
+      ;;
+    -c=*|--config=*)
+      prefix="${args[i]%%=*}="
+      cfg="${args[i]#*=}"
+      ;;
+    -c?*)
+      prefix="-c"
+      cfg="${args[i]:2}"
+      ;;
+    *) continue ;;
+  esac
+  if ((config_index >= 0)); then
+    echo "P-BOX expects a single sing-box config file" >&2
+    exit 2
+  fi
+  config_index=$i
+done
+
+if ((config_index < 0)) || [[ ! -f "$cfg" ]]; then
+  exec "$REAL" "$@"
+fi
+
+temporary="$(mktemp /run/.pbox-singbox-config.XXXXXXXX)"
+trap 'rm -f -- "$temporary"' EXIT
+if [[ "$REAL_NAME" = sing-box-1.12.19 ]]; then
+  /usr/bin/python3 "$TRANSLATOR" "$cfg" "$temporary" --legacy
+else
+  /usr/bin/python3 "$TRANSLATOR" "$cfg" "$temporary"
+fi
+
+if [[ "$cmd" = run && "$cfg" = "$MAIN_CONFIG" ]]; then
+  mv -f -- "$temporary" "$MAIN_OUTPUT"
+  args[config_index]="$prefix$MAIN_OUTPUT"
+  exec "$REAL" "${args[@]}" > >(tee -a /var/log/pbox-core.log) 2>&1
+fi
+
+if [[ "$cmd" = check ]]; then
+  args[config_index]="$prefix$temporary"
+  "$REAL" "${args[@]}"
+  exit
+fi
+
+exec 9<"$temporary"
+rm -f -- "$temporary"
+args[config_index]="${prefix}/proc/self/fd/9"
+exec "$REAL" "${args[@]}"

@@ -1,0 +1,1 @@
+import{a as t}from"./vendor-utils-etQd-c06.js";const s={async getStats(){return(await t.get("/api/proxy/realtime-stats")).data.data},async resetStats(){await t.delete("/api/proxy/realtime-stats")}};export{s as r};

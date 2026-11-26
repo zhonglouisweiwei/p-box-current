@@ -1,0 +1,8 @@
+/var/log/pbox-core.log {
+    size 10M
+    rotate 3
+    compress
+    copytruncate
+    missingok
+    notifempty
+}

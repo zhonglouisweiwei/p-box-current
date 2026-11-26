@@ -1,0 +1,3 @@
+# Copy to /etc/pbox-guard.conf, fill values on the appliance, then chmod 0600.
+USER=admin
+PASS=REPLACE_LOCALLY

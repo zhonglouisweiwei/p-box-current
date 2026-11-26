@@ -1,0 +1,2 @@
+# Keep exported bytes and SHA-256 hashes stable on all checkouts.
+* -text

@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+
+activate=false
+root=''
+case "${1:-}" in
+  "") ;;
+  --root)
+    if [[ $# != 2 || "$2" != /* || "$2" = / ]]; then
+      echo 'Usage: install.sh --root /absolute/staging/path' >&2
+      exit 2
+    fi
+    root="${2%/}"
+    ;;
+  --activate)
+    if [[ $# != 1 ]]; then exit 2; fi
+    activate=true
+    ;;
+  *)
+    echo 'Usage: install.sh [--root /absolute/staging/path | --activate]' >&2
+    exit 2
+    ;;
+esac
+
+sha256sum --check --quiet SHA256SUMS
+if [[ -z "$root" ]]; then
+  if (( EUID != 0 )); then
+    echo 'Run as root on the target P-BOX appliance.' >&2
+    exit 1
+  fi
+  if systemctl is-active --quiet p-box.service; then
+    echo 'Stop p-box.service during your maintenance window before installing.' >&2
+    exit 1
+  fi
+fi
+
+app_dir="$root/opt/p-box"
+site="$root/etc/nginx/sites-enabled/p-box"
+mkdir -p -- "$app_dir" "$(dirname -- "$site")"
+if [[ -e "$site" && ! -L "$site" ]]; then
+  echo 'Resolve the existing regular P-BOX Nginx site file before installing.' >&2
+  exit 1
+fi
+
+install -m 755 app/p-box "$app_dir/p-box"
+install -m 755 app/start.sh "$app_dir/start.sh"
+cp -a app/bin app/data app/frontend app/public app/scripts "$app_dir/"
+chmod 755 "$app_dir"/bin/* "$app_dir"/scripts/*.sh "$app_dir"/data/scripts/*.sh
+chmod 755 "$app_dir"/data/cores/{sing-box,sing-box-1.12.19,mihomo}
+cp -a system/etc/. "$root/etc/"
+mkdir -p -- "$root/usr/local/sbin"
+install -m 755 system/usr/local/sbin/pbox-*.py "$root/usr/local/sbin/"
+ln -sfn ../sites-available/p-box "$site"
+
+if "$activate"; then
+  nginx -t
+  systemctl daemon-reload
+  systemctl enable --now p-box.service pbox-core-gateway.service pbox-version-mock.service nginx.service
+  systemctl reload nginx.service
+  systemctl enable --now pbox-core-update.timer logrotate.timer
+  if [[ -f /etc/pbox-guard.conf && "$(stat -c %a /etc/pbox-guard.conf)" = 600 ]]; then
+    systemctl enable --now pbox-guard.timer
+  else
+    echo 'Configure /etc/pbox-guard.conf with mode 0600 before enabling pbox-guard.timer.'
+  fi
+fi

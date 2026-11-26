@@ -1,0 +1,13 @@
+[Unit]
+Description=P-BOX core compatibility gateway (clash API + traffic classification)
+After=p-box.service
+Wants=p-box.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/sbin/pbox-core-gateway.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
