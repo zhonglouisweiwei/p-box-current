@@ -43,18 +43,6 @@
   <link rel="modulepreload" crossorigin href="/assets/vendor-ui-BL5HF6MI.js">
   <link rel="modulepreload" crossorigin href="/assets/vendor-utils-etQd-c06.js">
   <link rel="stylesheet" crossorigin href="/assets/index-B2zXEqlk.css">
-  <style id="pbox-hidden-apps">
-    a[href="/docker"], a[href="/docker/"], a[href="/vm"], a[href="/vm/"],
-    a[href="/vpn"], a[href="/vpn/"],
-    [data-dock-icon="docker"], [data-dock-icon="vm"], [data-dock-icon="vpn"] {
-      display: none !important;
-    }
-  </style>
-  <script>
-    if (/^\/(docker|vm)\/*$/.test(location.pathname)) {
-      history.replaceState(null, "", "/");
-    }
-  </script>
 </head>
 
 <body>

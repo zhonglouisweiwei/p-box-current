@@ -3,12 +3,12 @@
 当前 P-BOX 旁路由应用部署快照，适用于 x86-64 P-BOX OS 2.0.6（Debian Bookworm）。包括现用面板二进制和前端、原版 sing-box **1.12.19**、已安装的 Mihomo **1.19.34**、规则库、兼容脚本、服务及 Nginx 配置。面板显示版本为 **3.2.3**。
 
 - sing-box 启动时启用原版「嗅探覆盖目标」，沿用 Geosite、GeoIP 和面板管理的分流分组。
-- 内核更新器只检查版本。日志轮转每小时检查。VPN、Docker 和虚拟机入口已从面板隐藏。
+- 内核更新器只检查版本。日志轮转每小时检查。已移除 VPN、Docker 和虚拟机的 Web 页面与导航。Nginx 对对应管理接口返回 404，局域网访问 8383 时也经过 Nginx。原版面板二进制仍包含实现代码。
 - 现场数据库、用户生成的配置、节点、订阅、面板凭证和运行数据由部署者在目标机器上保留或重新配置。仓库只包含当前应用部署文件。
 
 ## 验证和部署
 
-依赖 systemd、Nginx、Python 3.11 或更新版本、curl、GNU coreutils 和 logrotate。安装脚本针对已有 P-BOX OS 基础环境。覆盖现有部署时，在维护窗口先停止 `p-box.service`。
+依赖 systemd、Nginx、nftables、Python 3.11 或更新版本、curl、GNU coreutils 和 logrotate。安装脚本针对已有 P-BOX OS 基础环境。覆盖现有部署时，在维护窗口先停止 `p-box.service`。
 
 ```bash
 sha256sum --check --quiet SHA256SUMS

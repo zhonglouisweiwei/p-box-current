@@ -10,11 +10,23 @@ server {
         try_files $uri $uri/ /index.html;
     }
     
-    location ~* ^/vpn(?:/|$) {
-        return 302 /;
+    location ~* ^/(?:docker|vm|vpn)(?:/|$) {
+        return 404;
     }
 
-    location ~* ^/api/(?:vpn|wireguard)(?:/|$) {
+    location ~ ^/assets/(?:DockerPage|VMPage|VPNPage)-[A-Za-z0-9_-]+[.]js$ {
+        return 404;
+    }
+
+    location = /index.html {
+        add_header Cache-Control "no-cache";
+    }
+
+    location = /assets/index-TAkusMt3.js {
+        add_header Cache-Control "no-cache";
+    }
+
+    location ~* ^/api/(?:docker|vm|vpn|wireguard)(?:/|$) {
         return 404;
     }
 

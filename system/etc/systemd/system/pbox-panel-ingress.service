@@ -1,0 +1,13 @@
+[Unit]
+Description=Route P-BOX panel traffic through Nginx
+After=nftables.service
+Before=p-box.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/pbox-panel-ingress.nft
+ExecStop=/usr/sbin/nft delete table inet pbox_panel_ingress
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+table inet pbox_panel_ingress {
+    chain prerouting {
+        type nat hook prerouting priority -105; policy accept;
+        iifname != "lo" fib daddr type local tcp dport 8383 redirect to :80
+    }
+    chain input {
+        type filter hook input priority filter; policy accept;
+        iifname != "lo" tcp dport 8383 reject with tcp reset
+    }
+}
