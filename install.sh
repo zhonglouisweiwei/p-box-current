@@ -50,6 +50,21 @@ frontend_dir="$app_dir/frontend-20261204"
 mkdir -p -- "$frontend_dir" "$app_dir/public"
 cp -a app/frontend/. "$frontend_dir/"
 cp -a app/public/. "$app_dir/public/"
+# Keep downloadable copies separate from the installed core executables.
+download_dir="$app_dir/core-downloads"
+mkdir -p -- "$download_dir"
+publish_core_archive() {
+  local source="$1" name="$2" temporary
+  temporary="$(mktemp "$download_dir/.$name.XXXXXXXX")"
+  if ! gzip -n -c -- "$source" > "$temporary"; then
+    rm -f -- "$temporary"
+    return 1
+  fi
+  chmod 644 "$temporary"
+  mv -fT -- "$temporary" "$download_dir/$name"
+}
+publish_core_archive app/data/cores/sing-box-1.12.19 sing-box-pbox-1.12.19-linux-amd64.gz
+publish_core_archive app/data/cores/mihomo mihomo-linux-amd64-v3-v1.19.34.gz
 chmod 755 "$app_dir"/bin/* "$app_dir"/scripts/*.sh "$app_dir"/data/scripts/*.sh
 chmod 755 "$app_dir"/data/cores/{sing-box,sing-box-1.12.19,mihomo}
 cp -a system/etc/. "$root/etc/"

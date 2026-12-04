@@ -22,7 +22,7 @@ server {
         return 404;
     }
 
-    location /panel-20261204/assets/ {
+    location /panel-20261204-cores/assets/ {
         try_files $uri =404;
     }
 
@@ -46,14 +46,14 @@ server {
     }
 
     location = /api/proxy/domain-stats {
-        auth_request /_panel_domain_stats_auth;
+        auth_request /_panel_api_auth;
         proxy_pass http://127.0.0.1:9090/panel/domain-stats;
         proxy_http_version 1.1;
         proxy_set_header Connection close;
         add_header Cache-Control "no-store";
     }
 
-    location = /_panel_domain_stats_auth {
+    location = /_panel_api_auth {
         internal;
         proxy_pass http://127.0.0.1:8383/api/proxy/status;
         proxy_method GET;
@@ -61,6 +61,19 @@ server {
         proxy_set_header Content-Length "";
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
+    }
+
+    location ^~ /core-downloads/ {
+        auth_request /_panel_api_auth;
+        root /opt/p-box;
+        try_files $uri =404;
+        default_type application/octet-stream;
+        add_header Content-Disposition attachment;
+    }
+
+    location ~ ^/api/core/(?:download|reinstall)(?:/|$) {
+        default_type application/json;
+        return 410 '{"code":410,"message":"Use the pinned core downloads in the panel."}';
     }
 
     location /api/ {

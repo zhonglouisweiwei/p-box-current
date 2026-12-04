@@ -12,9 +12,20 @@
 - 统计兼容层使用 P-BOX sing-box 1.12.19 的原生流量分类与 DNS 计数。域名排行按连接采样，可能漏计采样间隔内结束的连接。应用排行需要内核提供进程信息。
 - 同步了已纳入仓库的 GeoIP、GeoSite 和部分代理规则。当前运行配置与机器专用的流量校正数据由目标机器保留。
 
+## 内核下载与恢复
+
+核心管理页提供此包内两个固定版本的 Linux x86-64 下载。下载包内的二进制与仓库内对应内核一致。部署时会保留单独的压缩副本。
+
+| 内核 | 本部署包文件 | 官方发布 |
+| --- | --- | --- |
+| sing-box 1.12.19 | [P-BOX 兼容构建](app/data/cores/sing-box-1.12.19) | [SagerNet v1.12.19](https://github.com/SagerNet/sing-box/releases/tag/v1.12.19) |
+| Mihomo 1.19.34 | [Linux amd64-v3](app/data/cores/mihomo) | [MetaCubeX Linux amd64-v3](https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-linux-amd64-v3-v1.19.34.gz) |
+
+两份 Mihomo 的解压二进制一致。官方 sing-box 同版本的二进制与 P-BOX 构建不同，当前面板依赖后者的扩展统计接口。恢复时保留随包提供的 sing-box 启动脚本，并按照下方安装步骤使用同包内的固定版本。
+
 ## 验证和部署
 
-依赖 systemd、Nginx、nftables、Python 3.11 或更新版本、curl、GNU coreutils 和 logrotate。安装脚本针对已有 P-BOX OS 基础环境。覆盖现有部署时，在维护窗口先停止 `p-box.service`。
+依赖 systemd、Nginx、nftables、Python 3.11 或更新版本、curl、GNU coreutils、gzip 和 logrotate。安装脚本针对已有 P-BOX OS 基础环境。覆盖现有部署时，在维护窗口先停止 `p-box.service`。
 
 ```bash
 sha256sum --check --quiet SHA256SUMS
