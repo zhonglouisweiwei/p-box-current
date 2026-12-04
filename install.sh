@@ -45,9 +45,11 @@ fi
 
 install -m 755 app/p-box "$app_dir/p-box"
 install -m 755 app/start.sh "$app_dir/start.sh"
-cp -a app/bin app/data app/frontend app/public app/scripts "$app_dir/"
-# Remove the retired page files when updating an existing installation.
-rm -f -- "$app_dir/frontend/assets/"{DockerPage-BhxwJNpe.js,VMPage-BXckl3wn.js,VPNPage-B_17teS-.js}
+cp -a app/bin app/data app/scripts "$app_dir/"
+frontend_dir="$app_dir/frontend-20261204"
+mkdir -p -- "$frontend_dir" "$app_dir/public"
+cp -a app/frontend/. "$frontend_dir/"
+cp -a app/public/. "$app_dir/public/"
 chmod 755 "$app_dir"/bin/* "$app_dir"/scripts/*.sh "$app_dir"/data/scripts/*.sh
 chmod 755 "$app_dir"/data/cores/{sing-box,sing-box-1.12.19,mihomo}
 cp -a system/etc/. "$root/etc/"

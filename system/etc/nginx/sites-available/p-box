@@ -3,7 +3,7 @@ server {
     listen [::]:80 default_server;
     server_name _;
     
-    root /opt/p-box/frontend;
+    root /opt/p-box/frontend-20261204;
     index index.html;
     
     location / {
@@ -14,20 +14,53 @@ server {
         return 404;
     }
 
-    location ~ ^/assets/(?:DockerPage|VMPage|VPNPage)-[A-Za-z0-9_-]+[.]js$ {
+    location ^~ /assets/ {
         return 404;
+    }
+
+    location ~* (?:\.(?:bak[0-9]*|map|old|orig|swp)$|(?:^|/)\.) {
+        return 404;
+    }
+
+    location /panel-20261204/assets/ {
+        try_files $uri =404;
+    }
+
+    location ~* ^/(?!api/|ws(?:/|$)).*\.(?:js|mjs|css|png|jpe?g|gif|svg|webp|ico|woff2?|json|html)$ {
+        try_files $uri =404;
     }
 
     location = /index.html {
         add_header Cache-Control "no-cache";
     }
 
-    location = /assets/index-TAkusMt3.js {
-        add_header Cache-Control "no-cache";
-    }
-
     location ~* ^/api/(?:docker|vm|vpn|wireguard)(?:/|$) {
         return 404;
+    }
+
+    location = /api/proxy/realtime-stats {
+        proxy_pass http://127.0.0.1:9090;
+        proxy_http_version 1.1;
+        proxy_set_header Connection close;
+        add_header Cache-Control "no-store";
+    }
+
+    location = /api/proxy/domain-stats {
+        auth_request /_panel_domain_stats_auth;
+        proxy_pass http://127.0.0.1:9090/panel/domain-stats;
+        proxy_http_version 1.1;
+        proxy_set_header Connection close;
+        add_header Cache-Control "no-store";
+    }
+
+    location = /_panel_domain_stats_auth {
+        internal;
+        proxy_pass http://127.0.0.1:8383/api/proxy/status;
+        proxy_method GET;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
     }
 
     location /api/ {

@@ -18,3 +18,4 @@
 /app/data/runtime/
 /app/data/temp/
 /system/etc/pbox-guard.conf
+/system/etc/pbox-traffic-recovery.json

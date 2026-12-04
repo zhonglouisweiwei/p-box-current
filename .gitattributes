@@ -1,2 +1,12 @@
 # Keep exported bytes and SHA-256 hashes stable on all checkouts.
 * -text
+
+# Exported rule databases are binary.
+*.dat binary
+*.mmdb binary
+*.mrs binary
+*.srs binary
+
+# Preserve the exact bytes of the deployed frontend bundles.
+app/frontend/panel-*/assets/** -whitespace
+app/public/panel-*/assets/** -whitespace
