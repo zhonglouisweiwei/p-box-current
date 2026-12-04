@@ -20,7 +20,6 @@
 - 使用具备管理员权限的 x86-64 主机或虚拟机。Mihomo 采用 amd64-v3 构建，CPU 需支持该指令集级别。
 - 目标环境需要 Bash、systemd、Nginx、nftables、Python 3.11 或更新版本、curl、GNU coreutils、gzip 和 logrotate。作为透明旁路由使用时，还需要 Linux TUN 和可用的局域网路由配置。
 - 仓库包含应用文件。普通 Debian 或 Ubuntu 从空系统到旁路由可用的完整流程尚未验收。当前版本已验证现有 P-BOX OS 上的面板与代理链路，以及安装脚本的临时目录模式。
-- 仓库为私有项目，拉取时使用有权限的 GitHub 账号。
 
 ## 安装与更新
 
