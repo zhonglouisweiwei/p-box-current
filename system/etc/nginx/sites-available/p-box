@@ -22,7 +22,7 @@ server {
         return 404;
     }
 
-    location /panel-20261204-cores/assets/ {
+    location /panel-20261204-nav/assets/ {
         try_files $uri =404;
     }
 
