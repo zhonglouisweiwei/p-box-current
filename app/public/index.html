@@ -52,6 +52,8 @@
         state: { themeStyle: 'apple-pro-dark', colorScheme: 'dark' },
         version: 0
       }));
+      localStorage.setItem('pbox_guide_enabled', 'false');
+      localStorage.setItem('pbox_guide_completed', 'true');
     } catch (error) {
       // The document theme also applies when browser storage is unavailable.
     }

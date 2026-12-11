@@ -14,7 +14,8 @@
 - **2.8GB 小磁盘防爆满治理**：
   - 限制 `systemd-journald` 日志上限为 `32MB`，配置 `/etc/logrotate.d/pbox-core` 自动轮转压缩核心日志。
   - 自动清理 `cf_worker_usage` 表中 `usage_count = 0` 的膨胀历史记录并执行 SQLite `WAL checkpoint + VACUUM`；对未配置 Cloudflare 节点的设备自动关闭空转 `SmartWorker`。
-- **兼容网关与面板安全加固 (`frontend-20261204`)**：
+- **兼容网关、界面精简与面板安全加固 (`frontend-20261204`)**：
+  - 移除无用的 Web 首次访问分步欢迎引导设置向导（Onboarding Wizard）及设置页中的冗余引导开关，新浏览器或清空缓存登录后直达控制台。
   - 部署 `pbox-core-gateway` (`9090 -> 9091`) 与 `sing-box` 透明配置转换 shim (`pbox-cfg-translate.py`)，完整支持规则命中统计、域名/应用流量排行与 DNS 缓存命中率统计。
   - 部署 `pbox-panel-ingress.nft` 将外部 `:8383` 访问统一收敛至 Nginx `:80` 鉴权网关，内置固定核心离线下载包（Sing-Box `1.12.19` & Mihomo `1.19.34`）。
   - 优化系统 `timesyncd` 授时源（`time.apple.com` / `time.cloudflare.com`）与 `pbox-guard` 订阅定时守护。

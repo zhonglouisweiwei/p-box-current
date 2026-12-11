@@ -4,25 +4,25 @@
   "latest_version": "3.2.5",
   "tag_name": "v3.2.5",
   "tag": "v3.2.5",
-  "published_at": "2026-12-11T09:00:00+08:00",
+  "published_at": "2026-12-11T09:30:00+08:00",
   "download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.5/p-box-3.2.5-linux-amd64.tar.gz",
-  "sha256": "f74d9552cd01e1aa2e4715d72e12782dea3259960a4016a973894ea48f5dd867",
-  "file_size": 72732532,
+  "sha256": "d75f0b66d6722078ca29ceeb867f29e628f0482356d3fffb55c1b6e0eef5b4e1",
+  "file_size": 72724770,
   "sync_script_url": "https://raw.githubusercontent.com/zhonglouisweiwei/p-box-current/main/sync-pbox.sh",
-  "sync_script_sha256": "275043961e9dcd5ad86895c07f83c0567e3182870964416a14c0d312dc37dffe",
-  "release_notes": "P-BOX v3.2.5 社区维护版：\n1. 修复 ip.3322.net HTTPS 证书异常导致的本机 IP 检测失败；\n2. 修复 Sing-Box SagerNet 规则集 @cn 后缀截断与凌晨 03:00 定时刷新 401 报错；\n3. 清理失效的 ghfast.top 与 testingcf.jsdelivr.net 污染镜像源；\n4. 治理 2.8GB 小磁盘膨胀（journald 32M 上限、cf_worker_usage 瘦身、空闲 SmartWorker 自动关闭）；\n5. 集成 pbox-core-gateway 统计兼容网关、frontend-20261204 面板安全收敛与 pbox-sync-update 一键同步。",
+  "sync_script_sha256": "e404098370958d6160cd4f178b91a91a2ce306854646056b5cc4d2e079f0d081",
+  "release_notes": "P-BOX v3.2.5 社区维护版：\n1. 修复 ip.3322.net HTTPS 证书异常导致的本机 IP 检测失败；\n2. 修复 Sing-Box SagerNet 规则集 @cn 后缀截断与凌晨 03:00 定时刷新 401 报错；\n3. 清理失效的 ghfast.top 与 testingcf.jsdelivr.net 污染镜像源；\n4. 治理 2.8GB 小磁盘膨胀（journald 32M 上限、cf_worker_usage 瘦身、空闲 SmartWorker 自动关闭）；\n5. 移除无用的 Web 欢迎引导设置向导，集成 pbox-core-gateway 统计兼容网关、frontend-20261204 面板安全收敛与 pbox-sync-update 一键同步。",
   "assets": [
     {
       "name": "p-box-3.2.5-linux-amd64.tar.gz",
       "browser_download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.5/p-box-3.2.5-linux-amd64.tar.gz",
-      "size": 72732532,
-      "sha256": "f74d9552cd01e1aa2e4715d72e12782dea3259960a4016a973894ea48f5dd867"
+      "size": 72724770,
+      "sha256": "d75f0b66d6722078ca29ceeb867f29e628f0482356d3fffb55c1b6e0eef5b4e1"
     },
     {
       "name": "sync-pbox.sh",
       "browser_download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.5/sync-pbox.sh",
-      "size": 33675,
-      "sha256": "275043961e9dcd5ad86895c07f83c0567e3182870964416a14c0d312dc37dffe"
+      "size": 33684,
+      "sha256": "e404098370958d6160cd4f178b91a91a2ce306854646056b5cc4d2e079f0d081"
     }
   ]
 }

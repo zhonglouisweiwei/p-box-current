@@ -2,7 +2,7 @@
 # PBOX_SYNC_SCRIPT_V1
 # ==============================================================================
 # P-BOX v3.2.5 一键无损同步升级脚本 (保留全部节点/订阅/密码/分流配置)
-# Friend One-Click SSH Upgrade & Synchronization Script
+# One-Click Non-Destructive SSH Upgrade & Synchronization Script
 # ==============================================================================
 
 # ====== [仓库配置 / Repository Config — 明日推送前仅需确认第 10 行仓库名] ======

@@ -16,7 +16,7 @@
   - 自动清理数据库中失效污染的 `ghfast.top` 代理前缀，并将 `mihomo_my_rulesets` 中失效的 `testingcf.jsdelivr.net` 迁移至 `fastly.jsdelivr.net`。
   - 针对 2.8GB 小容量磁盘加固：限制 `systemd-journald` 上限为 `32MB`，支持清理 `cf_worker_usage` 零用量膨胀记录与 SQLite `VACUUM` 瘦身，并在未配置 Cloudflare 节点时自动关闭空转 `SmartWorker`。
   - 支持通过 `/etc/pbox-upstream.conf` 与 `pbox-sync-update` 检测并一键跟进本仓库后续版本。
-- 面板只使用 Apple Pro 深色。旧浏览器的主题设置会自动迁移。导航底部的 GitHub 入口指向本仓库。
+- 面板只使用 Apple Pro 深色，已移除首次访问的分步欢迎引导设置向导及冗余引导开关，新浏览器登录后直达主界面。旧浏览器的主题设置会自动迁移。导航底部的 GitHub 入口指向本仓库。
 - 支持实时速率、直连与代理流量、DNS 计数和历史统计。域名排行按连接采样，可能漏掉两次采样之间结束的连接。应用排行需要内核提供进程信息。
 - 保留 GeoIP、GeoSite、分流规则和 sing-box 的嗅探覆盖。核心管理页提供两个固定版本的下载。
 - VPN、Docker 和虚拟机页面与导航入口已移除，对应的面板管理 API 返回 HTTP 404。原始面板二进制仍包含相关实现。
