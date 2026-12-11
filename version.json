@@ -4,19 +4,19 @@
   "latest_version": "3.2.6",
   "tag_name": "v3.2.6",
   "tag": "v3.2.6",
-  "published_at": "2026-12-11T16:05:00+08:00",
+  "published_at": "2026-12-11T17:12:00+08:00",
   "download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.6/p-box-3.2.6-linux-amd64.tar.gz",
-  "sha256": "8668a9978e10f5c5a8abaea4a1627c767ee9fdc2192580fe2eb73b84ee87b2ec",
-  "file_size": 72556001,
+  "sha256": "8b6a7b27541014d933fe8dfd866933ed344459aee991184a45f9154e1dd681ac",
+  "file_size": 72555998,
   "sync_script_url": "https://raw.githubusercontent.com/zhonglouisweiwei/p-box-current/main/sync-pbox.sh",
   "sync_script_sha256": "b10c615cc260f7f92adb9b5e03a98484643727d9621d8c4effd133077315cadb",
-  "release_notes": "P-BOX v3.2.6 社区维护版：\n1. 修复 sing-box 透明包装脚本在 nobody (uid=65534) 降权模式下无法在 /run 创建临时文件导致节点「真实延迟」永远报 Timeout 及临时测速核心启动失败的问题（1.12.19 非主配置零开销直通，mktemp 自动回退 /tmp，升级时自动清理旧 sing-box-checker-* 缓存副本）；\n2. 为 Nginx 所有 *-sse 流式检测与测速接口显式关闭 proxy_buffering、proxy_cache 与 gzip，确保逐节点真实延迟与实时 Mbps 下载速率毫秒级推送；\n3. 将节点默认下载测速源切换为同时兼容 Cloudflare Worker / Pages 节点与常规 VPS 节点的全球高速 CDN (https://mensura.cdn-apple.com/api/v1/gm/large)，补齐单节点与批量测速 onDone 状态复位，并修复独立网络工具测速页 p-box-token 鉴权参数读取。",
+  "release_notes": "P-BOX v3.2.6 社区维护版：\n1. 修复 sing-box 透明包装脚本在 nobody (uid=65534) 降权模式下无法在 /run 创建临时文件导致节点「真实延迟」永远报 Timeout 及临时测速核心启动失败的问题（1.12.19 非主配置零开销直通，mktemp 自动回退 /tmp，升级时自动清理旧 sing-box-checker-* 缓存副本）；\n2. 修复主程序批量真延与测速并发共享 sing-box-checker-* 时的竞态误删报错 (no such file or directory)，并消除离线/IPv6 节点常规探测重试在 Web 面板「后端日志」中的误报错刷屏及出站调试输出；\n3. 为 Nginx 所有 *-sse 流式检测与测速接口显式关闭 proxy_buffering、proxy_cache 与 gzip，确保逐节点真实延迟与实时 Mbps 下载速率毫秒级推送；\n4. 将节点默认下载测速源切换为同时兼容 Cloudflare Worker / Pages 节点与常规 VPS 节点的全球高速 CDN (https://mensura.cdn-apple.com/api/v1/gm/large)，补齐单节点与批量测速 onDone 状态复位，并修复独立网络工具测速页 p-box-token 鉴权参数读取。",
   "assets": [
     {
       "name": "p-box-3.2.6-linux-amd64.tar.gz",
       "browser_download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.6/p-box-3.2.6-linux-amd64.tar.gz",
-      "size": 72556001,
-      "sha256": "8668a9978e10f5c5a8abaea4a1627c767ee9fdc2192580fe2eb73b84ee87b2ec"
+      "size": 72555998,
+      "sha256": "8b6a7b27541014d933fe8dfd866933ed344459aee991184a45f9154e1dd681ac"
     },
     {
       "name": "sync-pbox.sh",

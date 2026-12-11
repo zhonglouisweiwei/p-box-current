@@ -12,6 +12,7 @@
 
 - **v3.2.6 核心修复**：
   - 修复 `sing-box` 透明包装脚本在 `nobody` (`uid=65534`) 降权模式下无法写入 `/run` 导致节点「真实延迟」报 `Timeout` 及临时测速核心无法就绪的问题（`1.12.19` 非主配置零开销直通，`mktemp` 自适应回退 `/tmp`，升级时自动清理 `sing-box-checker-*` 旧缓存副本）。
+  - 修复主程序批量真延与测速并发共享 `sing-box-checker-*` 时的竞态误删（`no such file or directory`），并消除离线/IPv6 节点常规探测重试在 Web 面板「后端日志」中的误报错刷屏及冗余调试配置输出。
   - 为 Nginx 所有 `*-sse` 流式检测与测速接口关闭 `proxy_buffering` 与 `gzip`，确保逐节点真延进度与实时 Mbps 下载速率毫秒级推送至浏览器。
   - 将节点默认下载测速源切换为兼容 Cloudflare Worker / Pages 节点与常规 VPS 节点的全球高速 CDN（`https://mensura.cdn-apple.com/api/v1/gm/large`），补齐单节点测速异常结束时的 UI 状态复位，并修复独立网络测速页 `p-box-token` 鉴权参数读取。
 - **v3.2.5 核心修复**：

@@ -6,6 +6,7 @@
 - **节点真实延迟 (`真延`) 与临时核心降权执行修复**：
   - 修复 `sing-box` 透明配置转换脚本在 `p-box` 以 `uid=65534 (nobody)` 降权拉起临时检测核心（绕过宿主 `nftables` 透明代理）时，因 `/run` 目录无写入权限导致 `mktemp` 报错退出的问题。
   - 对 `sing-box-1.12.19` 非主配置调用直接零开销 `exec` 直通（免去每次节点检测拉起 Python 翻译器的进程开销）；需要创建临时翻译配置时自动检测目录可写性并回退至 `/tmp`（保持 `0600` 权限与异常退出清理）。
+  - 修复主程序 `HealthChecker` 与 `SpeedTestService` 并发结束时清理共享 `sing-box-checker-*` 池文件导致的 `fork/exec .../sing-box-checker-0: no such file or directory` 竞态报错，并收敛常规离线节点探测重试对 Web「后端日志」的误告警刷屏与出站配置调试输出。
   - 在 `sync-pbox.sh` 与 `install.sh` 中统一从 `opt/p-box/data/cores/sing-box` 同步包装脚本，并自动清理残留的 `sing-box-checker-*` 历史缓存副本。
 - **Nginx SSE 实时流式零缓冲优化**：
   - 为 `/api/nodes/{speed-test-sse,test-batch-sse,health/check-sse}` 与 `/api/speedtest/{start-sse,direct-sse}` 新增独立 Nginx 流式代理规则，显式关闭 `proxy_buffering`、`proxy_cache` 与 `gzip`，解决实时延迟进度与每秒 Mbps 速率帧被反向代理缓冲区滞留吞吐的问题。
