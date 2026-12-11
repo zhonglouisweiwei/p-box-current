@@ -1,15 +1,21 @@
 # P-BOX 部署包
 
-这份仓库保存 P-BOX 旁路由的应用部署包，包含面板、内核、规则库和安装脚本。部署基线是 **x86-64 P-BOX OS 2.0.6（Debian Bookworm）**。
+这份仓库保存 P-BOX 旁路由的应用部署包与一键无损升级脚本，包含面板、内核、规则库和系统守护配置。部署基线是 **x86-64 P-BOX OS 2.0.6（Debian Bookworm）**。
 
 | 组件 | 当前版本 |
 | --- | --- |
-| P-BOX 面板 | 3.2.3 |
+| P-BOX 面板 | 3.2.5 |
 | sing-box | 1.12.19，P-BOX 兼容构建 |
 | Mihomo | 1.19.34，Linux amd64-v3 |
 
-## 当前版本
+## 当前版本（v3.2.5）
 
+- **v3.2.5 核心修复**：
+  - 修复主程序调用 `ip.3322.net` 因上游 TLS 证书异常导致的本机出口 IP 检测失败问题。
+  - 修复原生 Sing-Box 规则集处理器截断 `@` 属性（如将 `geosite-apple@cn.srs` 错误写为 `geosite-apple.srs`）及凌晨 `03:00` 内部定时刷新返回 `401` 的缺陷；由本地 `pbox-version-mock`（`127.0.0.1:8099`）统一执行 `SRS` 魔数头校验、原子落盘与 SagerNet / `star8618` 双通道回退更新。
+  - 自动清理数据库中失效污染的 `ghfast.top` 代理前缀，并将 `mihomo_my_rulesets` 中失效的 `testingcf.jsdelivr.net` 迁移至 `fastly.jsdelivr.net`。
+  - 针对 2.8GB 小容量磁盘加固：限制 `systemd-journald` 上限为 `32MB`，支持清理 `cf_worker_usage` 零用量膨胀记录与 SQLite `VACUUM` 瘦身，并在未配置 Cloudflare 节点时自动关闭空转 `SmartWorker`。
+  - 支持通过 `/etc/pbox-upstream.conf` 与 `pbox-sync-update` 检测并一键跟进本仓库后续版本。
 - 面板只使用 Apple Pro 深色。旧浏览器的主题设置会自动迁移。导航底部的 GitHub 入口指向本仓库。
 - 支持实时速率、直连与代理流量、DNS 计数和历史统计。域名排行按连接采样，可能漏掉两次采样之间结束的连接。应用排行需要内核提供进程信息。
 - 保留 GeoIP、GeoSite、分流规则和 sing-box 的嗅探覆盖。核心管理页提供两个固定版本的下载。
@@ -22,6 +28,25 @@
 - 仓库包含应用文件。普通 Debian 或 Ubuntu 从空系统到旁路由可用的完整流程尚未验收。当前版本已验证现有 P-BOX OS 上的面板与代理链路，以及安装脚本的临时目录模式。
 
 ## 安装与更新
+
+### 方式一：朋友设备一键无损 SSH 同步升级（推荐已有 P-BOX 设备使用）
+
+在已有 P-BOX 设备上以 `root`（或 `sudo`）通过 SSH 执行以下单行命令，即可自动完成磁盘急救瘦身、完整备份快照、Release 安装包 SHA-256 校验、无损配置迁移与本地 `.srs` 规则集刷新（**100% 保留原有节点、订阅、面板登录密码、Cloudflare 账号及自定义分流组**）：
+
+~~~bash
+curl -fsSL https://raw.githubusercontent.com/zhonglouisweiwei/p-box-current/main/sync-pbox.sh | sudo bash
+~~~
+
+若目标设备尚未配置可用代理节点、无法直连 `raw.githubusercontent.com`，可使用 jsDelivr 加速入口（脚本内部自带双通道镜像自动回退）：
+
+~~~bash
+curl -fsSL https://fastly.jsdelivr.net/gh/zhonglouisweiwei/p-box-current@main/sync-pbox.sh | sudo bash
+~~~
+
+- **后续一键更新**：升级完成后系统会安装全局命令 `pbox-sync-update`，日后随时可执行 `pbox-sync-update --check` 检查新版本，或执行 `sudo pbox-sync-update` 一键同步最新发行版。
+- **一键无损回滚**：每次升级前均会在 `/root/pbox-sync-backup-<时间戳>/` 保存原二进制、配置与热备数据库，执行 `sudo bash /root/pbox-sync-backup-<时间戳>/RESTORE.sh` 即可一键回滚（附加 `--keep-db` 可保留升级后新增的节点数据）。
+
+### 方式二：克隆仓库完整部署（`install.sh`）
 
 ~~~bash
 git clone https://github.com/zhonglouisweiwei/p-box-current.git
@@ -67,6 +92,7 @@ sudo bash install.sh --activate
 | `/etc/nginx/sites-available/p-box` | 面板入口、核心下载和 API 代理配置 |
 | `/etc/pbox-panel-ingress.nft` | 局域网端口 8383 到 Nginx 面板入口的转发规则 |
 | `/etc/pbox-core-update.conf` | 内核版本检查策略 |
+| `/etc/pbox-upstream.conf` | 社区上游 GitHub 仓库与版本检测配置 |
 | `/var/lib/pbox-gateway/` | 统计兼容层的本机状态 |
 
 现场数据库、管理员凭证、节点、订阅、运行配置、统计记录和机器专用的流量校正数据均由部署者留在目标机器或自行迁移。
@@ -77,7 +103,7 @@ sudo bash install.sh --activate
 
 ~~~bash
 sudo nginx -t
-sudo systemctl status p-box.service pbox-core-gateway.service nginx.service --no-pager
+sudo systemctl status p-box.service pbox-core-gateway.service pbox-version-mock.service nginx.service --no-pager
 systemctl list-timers pbox-core-update.timer pbox-guard.timer
 /opt/p-box/data/cores/sing-box version
 /opt/p-box/data/cores/mihomo -v
@@ -88,14 +114,16 @@ systemctl list-timers pbox-core-update.timer pbox-guard.timer
 - 核心下载返回 HTTP 401 时，先登录面板。历史图表只显示目标机器上实际记录的流量。
 
 ~~~bash
-sudo journalctl -u p-box.service -u pbox-core-gateway.service -n 100 --no-pager
+sudo journalctl -u p-box.service -u pbox-core-gateway.service -u pbox-version-mock.service -n 100 --no-pager
 ~~~
 
 ## 仓库结构
 
 - `app/` 保存可部署的面板、内核和规则文件。
 - `system/` 保存 Nginx、nftables、systemd、日志轮转和兼容脚本。
-- `install.sh` 安装应用并生成核心下载包。
-- `SHA256SUMS` 用于核对随包文件。
+- `sync-pbox.sh` 提供已有设备一键无损 SSH 同步升级与自动备份回滚。
+- `install.sh` 完整安装应用并生成核心下载包。
+- `version.json` 与 `CHANGELOG.md` 记录当前发行版本元数据与更新日志。
+- `SHA256SUMS` 用于核对随包部署文件。
 
 原作者面板和 P-BOX 兼容内核以部署二进制形式保存。第三方组件遵循各自的许可条款。

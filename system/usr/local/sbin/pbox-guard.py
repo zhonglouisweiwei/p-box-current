@@ -29,13 +29,20 @@ def log(message):
     print(time.strftime("%Y-%m-%d %H:%M:%S"), message, flush=True)
 
 
+class AuthNotConfigured(Exception):
+    pass
+
+
 def load_config():
     result = {}
-    with open(CONF, encoding="utf-8") as config:
-        for line in config:
-            key, sep, value = line.strip().partition("=")
-            if key and sep and not key.startswith("#"):
-                result[key.strip()] = value.strip().strip('"').strip("'")
+    try:
+        with open(CONF, encoding="utf-8") as config:
+            for line in config:
+                key, sep, value = line.strip().partition("=")
+                if key and sep and not key.startswith("#"):
+                    result[key.strip()] = value.strip().strip('"').strip("'")
+    except FileNotFoundError:
+        pass
     return result
 
 
@@ -56,8 +63,11 @@ class Panel:
             if exc.code != 401 or not authenticate or not retry:
                 raise
         config = load_config()
+        password = config.get("PASS", "")
+        if not password or password == "REPLACE_LOCALLY":
+            raise AuthNotConfigured("PASS not set in /etc/pbox-guard.conf")
         result = self.request("/api/auth/login", "POST",
-                              {"username": config["USER"], "password": config["PASS"]},
+                              {"username": config.get("USER", "admin"), "password": password},
                               authenticate=False)
         self.token = result.get("token")
         if not self.token:
@@ -170,6 +180,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except AuthNotConfigured:
+        log("panel auth is enabled and PASS is empty in /etc/pbox-guard.conf; skipping background subscription refresh")
     except (OSError, RuntimeError, ValueError) as error:
         log("guard failed (%s)" % type(error).__name__)
         sys.exit(1)

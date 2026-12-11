@@ -76,6 +76,30 @@ server {
         return 410 '{"code":410,"message":"Use the pinned core downloads in the panel."}';
     }
 
+    location = /api/singbox-config/rulesets/presets {
+        auth_request /_panel_api_auth;
+        proxy_pass http://127.0.0.1:8099;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header Connection close;
+    }
+
+    location ^~ /api/singbox-config/rulesets/update {
+        auth_request /_panel_api_auth;
+        proxy_pass http://127.0.0.1:8099;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header Connection close;
+        proxy_read_timeout 300;
+    }
+
+    location = /api/system/update {
+        default_type application/json;
+        return 410 '{"code":410,"message":"Upstream author repository has been retired; self-update is disabled to protect local patches."}';
+    }
+
     location /api/ {
         proxy_pass http://127.0.0.1:8383;
         proxy_http_version 1.1;

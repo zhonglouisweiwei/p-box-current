@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# PBOX_SYNC_UPDATER_V1
+# One-command P-BOX community upstream synchronization helper
+set -euo pipefail
+
+UPSTREAM_CONF="/etc/pbox-upstream.conf"
+GITHUB_REPO="${PBOX_GITHUB_REPO:-zhonglouisweiwei/p-box-current}"
+GITHUB_BRANCH="${PBOX_GITHUB_BRANCH:-main}"
+
+if [[ -f "$UPSTREAM_CONF" ]]; then
+  # shellcheck disable=SC1090
+  source "$UPSTREAM_CONF"
+  GITHUB_REPO="${PBOX_GITHUB_REPO:-${GITHUB_REPO:-zhonglouisweiwei/p-box-current}}"
+  GITHUB_BRANCH="${PBOX_GITHUB_BRANCH:-${GITHUB_BRANCH:-main}}"
+fi
+
+CHECK_ONLY=0
+FORWARD_ARGS=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --check|-c)
+      CHECK_ONLY=1
+      shift
+      ;;
+    --repo)
+      GITHUB_REPO="${2:-}"
+      shift 2
+      ;;
+    --branch)
+      GITHUB_BRANCH="${2:-main}"
+      shift 2
+      ;;
+    *)
+      FORWARD_ARGS+=("$1")
+      shift
+      ;;
+  esac
+done
+
+if [[ -z "$GITHUB_REPO" ]]; then
+  echo "[ERROR] GITHUB_REPO is not configured in $UPSTREAM_CONF. Pass --repo <owner/repo>." >&2
+  exit 1
+fi
+
+if [[ "$CHECK_ONLY" -eq 1 ]]; then
+  echo "[INFO] Checking upstream version from ${GITHUB_REPO}..."
+  curl -fsS "http://127.0.0.1:8099/p-box/version.json?refresh=1" | python3 -m json.tool
+  exit 0
+fi
+
+if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
+  echo "[ERROR] Please run pbox-sync-update as root (sudo pbox-sync-update)." >&2
+  exit 1
+fi
+
+TMP_DIR="$(mktemp -d /tmp/pbox-sync-update.XXXXXX)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+SCRIPT_PATH="$TMP_DIR/sync-pbox.sh"
+
+URLS=(
+  "https://github.com/${GITHUB_REPO}/releases/latest/download/sync-pbox.sh"
+  "https://raw.githubusercontent.com/${GITHUB_REPO}/${GITHUB_BRANCH}/sync-pbox.sh"
+  "https://fastly.jsdelivr.net/gh/${GITHUB_REPO}@${GITHUB_BRANCH}/sync-pbox.sh"
+  "https://gh-proxy.com/https://github.com/${GITHUB_REPO}/releases/latest/download/sync-pbox.sh"
+  "https://gh-proxy.com/https://raw.githubusercontent.com/${GITHUB_REPO}/${GITHUB_BRANCH}/sync-pbox.sh"
+)
+
+FETCHED=0
+for url in "${URLS[@]}"; do
+  if curl -fsSL --connect-timeout 6 --max-time 45 "$url" -o "$SCRIPT_PATH" 2>/dev/null || \
+     curl -fsSL -x "http://127.0.0.1:7890" --connect-timeout 6 --max-time 45 "$url" -o "$SCRIPT_PATH" 2>/dev/null; then
+    if grep -q "PBOX_SYNC_SCRIPT_V1" "$SCRIPT_PATH" && bash -n "$SCRIPT_PATH" 2>/dev/null; then
+      echo "[OK] Downloaded verified sync-pbox.sh from: $url"
+      FETCHED=1
+      break
+    fi
+  fi
+done
+
+if [[ "$FETCHED" -ne 1 ]]; then
+  echo "[ERROR] Failed to download sync-pbox.sh from ${GITHUB_REPO}." >&2
+  exit 1
+fi
+
+export PBOX_GITHUB_REPO="$GITHUB_REPO"
+export PBOX_GITHUB_BRANCH="$GITHUB_BRANCH"
+exec bash "$SCRIPT_PATH" "${FORWARD_ARGS[@]}"
