@@ -1,0 +1,9 @@
+[Unit]
+Description=P-BOX scheduled upstream auto-updater (respects panel autoUpdate setting)
+After=network-online.target p-box.service pbox-version-mock.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/sbin/pbox-self-upgrade.py --auto-check
+TimeoutStartSec=1800

@@ -23,6 +23,7 @@ server {
     }
 
     location /panel-20261204-nav/assets/ {
+        add_header Cache-Control "no-cache";
         try_files $uri =404;
     }
 
@@ -71,9 +72,14 @@ server {
         add_header Content-Disposition attachment;
     }
 
-    location ~ ^/api/core/(?:download|reinstall)(?:/|$) {
-        default_type application/json;
-        return 410 '{"code":410,"message":"Use the pinned core downloads in the panel."}';
+    location ~ ^/api/core/(?:status|versions|versions/refresh|download|reinstall)(?:/|$) {
+        proxy_pass http://127.0.0.1:8099;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header Connection close;
+        proxy_read_timeout 300;
+        add_header Cache-Control "no-store";
     }
 
     location = /api/singbox-config/rulesets/presets {
@@ -95,9 +101,43 @@ server {
         proxy_read_timeout 300;
     }
 
+    location ~ ^/api/ruleset/(?:config|geo|providers|status|update)(?:/|$) {
+        proxy_pass http://127.0.0.1:8099;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header Connection close;
+        proxy_read_timeout 300;
+        add_header Cache-Control "no-store";
+    }
+
+    location = /api/system/info {
+        proxy_pass http://127.0.0.1:8099;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header Connection close;
+        add_header Cache-Control "no-store";
+    }
+
     location = /api/system/update {
-        default_type application/json;
-        return 410 '{"code":410,"message":"Upstream author repository has been retired; self-update is disabled to protect local patches."}';
+        proxy_pass http://127.0.0.1:8099;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header Connection close;
+        proxy_read_timeout 60;
+        add_header Cache-Control "no-store";
+    }
+
+    location ^~ /api/system/update/ {
+        proxy_pass http://127.0.0.1:8099;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header Connection close;
+        proxy_read_timeout 60;
+        add_header Cache-Control "no-store";
     }
 
     location ~ ^/api/(?:nodes/(?:speed-test-sse|test-batch-sse|health/check-sse)|speedtest/(?:start-sse|direct-sse))$ {

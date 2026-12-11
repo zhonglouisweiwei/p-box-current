@@ -2,7 +2,12 @@
 
 ## [v3.2.6] - 2026-12-11
 
-### 核心修复与测速链路加固 (Latency & Streaming Speed Test Fixes)
+### 核心修复与测速链路加固 (Latency, Streaming Speed Test & Full Web Self-Update Engine)
+- **Web 面板全量自更新、强制重装、定时自动更新与双核心在线更新打通**：
+  - 移除原 Nginx 对 `/api/system/update` 与 `/api/core/{download,reinstall}` 的 `410` 退役拦截，将系统更新全套接口（检查更新、立即更新、强制重装、自动更新开关持久化、更新代理选择）与核心管理接口统一交由本地守护服务 `127.0.0.1:8099` 接管，全面对接仓库 `zhonglouisweiwei/p-box-current`。
+  - 新增独立 cgroup 无损升级守护引擎 `pbox-self-upgrade.py`（通过 `systemd-run` 隔离单元 + `flock` 并发锁运行，避免服务重启自杀），支持实时下载速率/ETA 进度推送、覆盖前强制 `SHA-256` 完整性校验、SQLite 在线热备快照与异常自动无损回滚；新增 `pbox-auto-update.timer` 与面板「自动更新」开关打通每日后台自动检测与静默全量升级。
+  - 打通「核心管理」页面 **Sing-Box** 与 **Mihomo** 双核心在线版本检测、更新与重装：Sing-Box 全程保护 `/opt/p-box/data/cores/sing-box` 透明包装层（先经 `pbox-cfg-translate.py` 与 `sing-box check` 校验配置兼容性，再原子更新 `sing-box-<ver>` 与 `sing-box-real` 指针）；Mihomo 对接官方 `MetaCubeX/mihomo` GitHub Release（校验 SHA-256 与 `mihomo -v` 后原子更新），同时保留离线核心备份包导出。
+  - 修复 Mihomo 规则集与 Geo 数据库（`geoip.dat`、`geosite.dat`、`country.mmdb`、`GeoLite2-ASN.mmdb` 及 `.mrs` 规则提供者）及配置生成器中残留的 `testingcf.jsdelivr.net` / 默认 `ghfast.top` 问题，所有面板更新、核心下载与规则集拉取均支持「优先所选加速代理、失败自动回退 GitHub 直连」容错与二进制魔数校验。
 - **节点真实延迟 (`真延`) 与临时核心降权执行修复**：
   - 修复 `sing-box` 透明配置转换脚本在 `p-box` 以 `uid=65534 (nobody)` 降权拉起临时检测核心（绕过宿主 `nftables` 透明代理）时，因 `/run` 目录无写入权限导致 `mktemp` 报错退出的问题。
   - 对 `sing-box-1.12.19` 非主配置调用直接零开销 `exec` 直通（免去每次节点检测拉起 Python 翻译器的进程开销）；需要创建临时翻译配置时自动检测目录可写性并回退至 `/tmp`（保持 `0600` 权限与异常退出清理）。

@@ -45,7 +45,9 @@ fi
 
 install -m 755 app/p-box "$app_dir/p-box"
 install -m 755 app/start.sh "$app_dir/start.sh"
+install -m 644 app/VERSION "$app_dir/VERSION"
 cp -a app/bin app/data app/scripts "$app_dir/"
+install -m 755 app/data/cores/sing-box "$app_dir/scripts/sing-box-shim.sh"
 frontend_dir="$app_dir/frontend-20261204"
 mkdir -p -- "$frontend_dir" "$app_dir/public"
 cp -a app/frontend/. "$frontend_dir/"
@@ -81,7 +83,7 @@ if "$activate"; then
   systemctl enable --now pbox-panel-ingress.service
   systemctl enable --now p-box.service pbox-core-gateway.service pbox-version-mock.service nginx.service
   systemctl reload nginx.service
-  systemctl enable --now pbox-core-update.timer logrotate.timer
+  systemctl enable --now pbox-core-update.timer pbox-auto-update.timer logrotate.timer
   if [[ -f /etc/pbox-guard.conf && "$(stat -c %a /etc/pbox-guard.conf)" = 600 ]]; then
     systemctl enable --now pbox-guard.timer
   else

@@ -57,7 +57,31 @@ TMP_DIR="$(mktemp -d /tmp/pbox-sync-update.XXXXXX)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 SCRIPT_PATH="$TMP_DIR/sync-pbox.sh"
 
-URLS=(
+URLS=()
+USER_PROXY="$(python3 - <<'PY' 2>/dev/null || true
+import json, sqlite3
+conn = sqlite3.connect("file:/opt/p-box/data/db/p-box.db?mode=ro", uri=True, timeout=3)
+row = conn.execute("SELECT value FROM settings WHERE key = 'update_settings'").fetchone()
+conn.close()
+if row and row[0]:
+    d = json.loads(row[0])
+    m = {"ghfast": "https://ghfast.top", "gh-proxy": "https://gh-proxy.com", "ghddlc": "https://gh.ddlc.top", "cfghproxy": "https://cf.ghproxy.cc"}
+    up = str(d.get("updateProxy") or "")
+    p = str(d.get("customProxy") or "") if up == "custom" else m.get(up, "")
+    p = p.strip().rstrip("/")
+    if p and not p.startswith(("http://", "https://")):
+        p = "https://" + p
+    if p.startswith(("http://", "https://")):
+        print(p)
+PY
+)"
+if [[ -n "$USER_PROXY" ]]; then
+  URLS+=(
+    "${USER_PROXY}/https://github.com/${GITHUB_REPO}/releases/latest/download/sync-pbox.sh"
+    "${USER_PROXY}/https://raw.githubusercontent.com/${GITHUB_REPO}/${GITHUB_BRANCH}/sync-pbox.sh"
+  )
+fi
+URLS+=(
   "https://github.com/${GITHUB_REPO}/releases/latest/download/sync-pbox.sh"
   "https://raw.githubusercontent.com/${GITHUB_REPO}/${GITHUB_BRANCH}/sync-pbox.sh"
   "https://fastly.jsdelivr.net/gh/${GITHUB_REPO}@${GITHUB_BRANCH}/sync-pbox.sh"

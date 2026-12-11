@@ -11,6 +11,8 @@
 ## 当前版本（v3.2.6）
 
 - **v3.2.6 核心修复**：
+  - 全面打通 Web 面板「系统更新」（检查更新、立即更新、强制重装、自动更新开关持久化 + `pbox-auto-update.timer` 后台定时升级、GitHub 更新代理选择与失败自动回退直连），基于 `systemd-run` 独立 cgroup 与 `flock` 并发锁执行 `SHA-256` 校验、SQLite 热备快照与全量无损原子替换。
+  - 打通「核心管理」页面 Sing-Box 与 Mihomo 双核心在线版本检查、更新与重装（Sing-Box 严格保护 `sing-box` 透明包装脚本与 `sing-box-real` 指针并预检配置兼容性；Mihomo 对接官方 `MetaCubeX/mihomo` Release 并校验可执行性），同时修复 Mihomo GeoIP / GeoSite / MMDB / `.mrs` 规则集更新源与多通道自动回退。
   - 修复 `sing-box` 透明包装脚本在 `nobody` (`uid=65534`) 降权模式下无法写入 `/run` 导致节点「真实延迟」报 `Timeout` 及临时测速核心无法就绪的问题（`1.12.19` 非主配置零开销直通，`mktemp` 自适应回退 `/tmp`，升级时自动清理 `sing-box-checker-*` 旧缓存副本）。
   - 修复主程序批量真延与测速并发共享 `sing-box-checker-*` 时的竞态误删（`no such file or directory`），并消除离线/IPv6 节点常规探测重试在 Web 面板「后端日志」中的误报错刷屏及冗余调试配置输出。
   - 为 Nginx 所有 `*-sse` 流式检测与测速接口关闭 `proxy_buffering` 与 `gzip`，确保逐节点真延进度与实时 Mbps 下载速率毫秒级推送至浏览器。
@@ -23,7 +25,7 @@
   - 支持通过 `/etc/pbox-upstream.conf` 与 `pbox-sync-update` 检测并一键跟进本仓库后续版本。
 - 面板只使用 Apple Pro 深色，已移除首次访问的分步欢迎引导设置向导及冗余引导开关，新浏览器登录后直达主界面。旧浏览器的主题设置会自动迁移。导航底部的 GitHub 入口指向本仓库。
 - 支持实时速率、直连与代理流量、DNS 计数和历史统计。域名排行按连接采样，可能漏掉两次采样之间结束的连接。应用排行需要内核提供进程信息。
-- 保留 GeoIP、GeoSite、分流规则和 sing-box 的嗅探覆盖。核心管理页提供两个固定版本的下载。
+- 保留 GeoIP、GeoSite、分流规则和 sing-box 的嗅探覆盖。核心管理页同时支持双核心在线检查/更新/重装与离线备份包导出。
 - VPN、Docker 和虚拟机功能已移除：前端页面与导航入口已清理，面板对应 API 统一拦截返回 HTTP 404，一键同步脚本会自动停用并清理目标设备上的相关后台服务、虚拟网卡与自启配置。
 
 ## 部署前准备
@@ -87,7 +89,7 @@ sudo bash install.sh --activate
 
 官方 Mihomo 压缩包解压后的二进制与随包文件完全一致。官方 sing-box 同版本与 P-BOX 兼容构建的二进制不同，现有面板统计依赖兼容构建的扩展接口。恢复 sing-box 时请保留 `app/data/cores/sing-box` 启动脚本与 `sing-box-real` 版本指针，并使用随包的兼容二进制。
 
-下载按钮保存文件，旧版面板的自动下载和重装接口返回 HTTP 410。系统的内核更新器仍由 `/etc/pbox-core-update.conf` 管理，默认 `MODE=check`，只报告上游版本。需要试验新内核时，先在单独的测试环境核对 DNS、TUN、分流、故障切换和统计接口。
+核心管理页面已原生支持 Mihomo（对接 `MetaCubeX/mihomo` 官方 Release）与 Sing-Box（保护 `sing-box` 透明包装层与 `sing-box-real` 指针，并经 `sing-box check` 预检）的在线检测、更新、重装及离线归档导出。系统的后台内核检查定时器仍由 `/etc/pbox-core-update.conf` 管理，默认 `MODE=check`。需要试验新内核时，先在单独的测试环境核对 DNS、TUN、分流、故障切换和统计接口。
 
 ## 配置与数据
 
@@ -109,7 +111,7 @@ sudo bash install.sh --activate
 ~~~bash
 sudo nginx -t
 sudo systemctl status p-box.service pbox-core-gateway.service pbox-version-mock.service nginx.service --no-pager
-systemctl list-timers pbox-core-update.timer pbox-guard.timer
+systemctl list-timers pbox-core-update.timer pbox-auto-update.timer pbox-guard.timer
 /opt/p-box/data/cores/sing-box version
 /opt/p-box/data/cores/mihomo -v
 ~~~

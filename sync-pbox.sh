@@ -250,7 +250,13 @@ EOF
 systemctl restart systemd-journald 2>/dev/null || true
 journalctl --vacuum-size=32M >/dev/null 2>&1 || true
 apt-get clean >/dev/null 2>&1 || true
-rm -rf /tmp/pbox-sync-stage.* /tmp/p-box-update* 2>/dev/null || true
+rm -rf /tmp/pbox-sync-stage.* /tmp/pbox-web-stage.* /tmp/p-box-update* 2>/dev/null || true
+
+# 自动轮转保留最近 2 份历史升级备份快照，防止 2.8GB 小磁盘长期升级占满 /root
+mapfile -t OLD_SNAPS < <(ls -1dt /root/pbox-sync-backup-* 2>/dev/null | tail -n +3 || true)
+if (( ${#OLD_SNAPS[@]} > 0 )); then
+  rm -rf "${OLD_SNAPS[@]}" 2>/dev/null || true
+fi
 
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
@@ -315,7 +321,9 @@ backup_if_exists() {
 }
 
 backup_if_exists "/opt/p-box/p-box"
+backup_if_exists "/opt/p-box/VERSION"
 backup_if_exists "/opt/p-box/start.sh"
+backup_if_exists "/usr/local/bin/pbox-sync-update"
 backup_if_exists "/opt/p-box/scripts/cleanup-firewall.sh"
 backup_if_exists "/opt/p-box/data/configs/singbox-config.json"
 backup_if_exists "/etc/nginx/sites-available/p-box"
@@ -452,6 +460,8 @@ systemctl stop p-box.service 2>/dev/null || true
 # 1) 主程序、辅助工具与固定核心包
 install_atomic "${EXTRACT_DIR}/opt/p-box/p-box" "/opt/p-box/p-box" 755
 install_atomic "${EXTRACT_DIR}/opt/p-box/start.sh" "/opt/p-box/start.sh" 755
+printf '%s\n' "$TARGET_VERSION" > /opt/p-box/VERSION
+chmod 644 /opt/p-box/VERSION
 install_atomic "${EXTRACT_DIR}/opt/p-box/scripts/cleanup-firewall.sh" "/opt/p-box/scripts/cleanup-firewall.sh" 755
 if [[ -f "${EXTRACT_DIR}/opt/p-box/data/cores/sing-box" ]]; then
   install_atomic "${EXTRACT_DIR}/opt/p-box/data/cores/sing-box" "/opt/p-box/scripts/sing-box-shim.sh" 755
@@ -775,12 +785,12 @@ if "singbox_ruleset_settings" in tables:
             cur.execute("UPDATE singbox_ruleset_settings SET proxy_url = ?, custom_proxy_url = ? WHERE id = 1", (new_p, new_c))
             changes.append("cleared ghfast.top in singbox_ruleset_settings")
 
-# 2. 清理 ruleset_config 中失效的 ghfast.top，且当前核心为 singbox 时关闭冗余 mihomo 自动更新
+# 2. 清理 ruleset_config 中失效的 ghfast.top，统一交由侧车/pbox-auto-update 管理以避免 Go 旧版协程请求死链
 if "ruleset_config" in tables:
     row = cur.execute("SELECT auto_update, github_proxy, github_proxies FROM ruleset_config WHERE id = 1").fetchone()
     if row:
         auto_up, gh_proxy, gh_proxies = row[0], (row[1] or ""), (row[2] or "")
-        new_auto = 0 if core_type == "singbox" else auto_up
+        new_auto = 0
         new_gh = "" if "ghfast.top" in gh_proxy else gh_proxy
         new_list = gh_proxies
         if "ghfast.top" in gh_proxies:
@@ -799,26 +809,27 @@ if "ruleset_config" in tables:
             )
             changes.append("sanitized ruleset_config")
 
-# 3. 清理 settings.update_settings (以及兼容旧表 update_settings)
+# 3. 完整保留用户在面板配置的 settings.update_settings (autoUpdate / updateProxy / customProxy)
 if "settings" in tables:
     row = cur.execute("SELECT value FROM settings WHERE key = 'update_settings'").fetchone()
     if row and row[0]:
         try:
             obj = json.loads(row[0])
         except Exception:
-            obj = {}
+            obj = None
         if isinstance(obj, dict):
             changed = False
-            if obj.get("autoUpdate") is not False:
-                obj["autoUpdate"] = False
+            if not obj.get("updateProxy"):
+                obj["updateProxy"] = "direct"
                 changed = True
-            for k in ("updateProxy", "customProxy"):
-                if "ghfast.top" in str(obj.get(k, "")):
-                    obj[k] = ""
-                    changed = True
+            if "ghfast.top" in str(obj.get("customProxy", "")):
+                obj["customProxy"] = ""
+                if obj.get("updateProxy") == "custom":
+                    obj["updateProxy"] = "direct"
+                changed = True
             if changed:
                 cur.execute("UPDATE settings SET value = ? WHERE key = 'update_settings'", (json.dumps(obj, ensure_ascii=False),))
-                changes.append("sanitized settings.update_settings")
+                changes.append("normalized settings.update_settings")
 
 if "update_settings" in tables:
     cols = {r[1] for r in cur.execute("PRAGMA table_info(update_settings)")}
@@ -916,11 +927,11 @@ if command -v nft >/dev/null 2>&1; then
   systemctl enable --now pbox-panel-ingress.service >/dev/null 2>&1 || systemctl restart pbox-panel-ingress.service >/dev/null 2>&1 || true
 fi
 
-systemctl enable pbox-version-mock.service pbox-core-gateway.service p-box.service pbox-core-update.timer pbox-guard.timer logrotate.timer >/dev/null 2>&1 || true
+systemctl enable pbox-version-mock.service pbox-core-gateway.service p-box.service pbox-core-update.timer pbox-auto-update.timer pbox-guard.timer logrotate.timer >/dev/null 2>&1 || true
 systemctl restart pbox-version-mock.service
 systemctl restart pbox-core-gateway.service
 systemctl restart p-box.service
-systemctl start pbox-core-update.timer pbox-guard.timer logrotate.timer >/dev/null 2>&1 || true
+systemctl start pbox-core-update.timer pbox-auto-update.timer pbox-guard.timer logrotate.timer >/dev/null 2>&1 || true
 
 if nginx -t >/dev/null 2>&1; then
   systemctl enable --now nginx >/dev/null 2>&1 || true
