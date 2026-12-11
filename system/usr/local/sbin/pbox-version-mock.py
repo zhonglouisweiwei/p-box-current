@@ -34,7 +34,7 @@ DB_PATH = "/opt/p-box/data/db/p-box.db"
 RULESETS_DIR = "/opt/p-box/data/singbox/rulesets"
 LEGACY_RULESET_DIR = "/opt/p-box/data/singbox/ruleset"
 PANEL_BACKEND = "http://127.0.0.1:8383"
-PBOX_VERSION = "3.2.5"
+PBOX_VERSION = "3.2.6"
 UPSTREAM_CONF = "/etc/pbox-upstream.conf"
 SAFE_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 SEMVER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
@@ -91,7 +91,7 @@ def fetch_upstream_pbox_version(force=False):
         f"https://fastly.jsdelivr.net/gh/{repo}@{branch}/version.json",
         f"https://gh-proxy.com/https://github.com/{repo}/releases/latest/download/version.json",
     ]
-    local_tuple = parse_semver(PBOX_VERSION) or (3, 2, 5)
+    local_tuple = parse_semver(PBOX_VERSION) or (3, 2, 6)
     openers = [
         LOCAL_NO_PROXY,
         urllib.request.build_opener(urllib.request.ProxyHandler({"http": "http://127.0.0.1:7890", "https": "http://127.0.0.1:7890"})),

@@ -49,7 +49,14 @@ if ((config_index < 0)) || [[ ! -f "$cfg" ]]; then
   exec "$REAL" "$@"
 fi
 
-temporary="$(mktemp /run/.pbox-singbox-config.XXXXXXXX)"
+cfg_real="$(realpath "$cfg" 2>/dev/null || printf '%s' "$cfg")"
+if [[ "$REAL_NAME" = sing-box-1.12.19 && "$cfg_real" != "$MAIN_CONFIG" ]]; then
+  exec "$REAL" "$@"
+fi
+
+TMP_BASE=/run
+[[ -w "$TMP_BASE" ]] || TMP_BASE=/tmp
+temporary="$(mktemp "$TMP_BASE/.pbox-singbox-config.XXXXXXXX")"
 trap 'rm -f -- "$temporary"' EXIT
 if [[ "$REAL_NAME" = sing-box-1.12.19 ]]; then
   /usr/bin/python3 "$TRANSLATOR" "$cfg" "$temporary" --legacy
@@ -57,7 +64,7 @@ else
   /usr/bin/python3 "$TRANSLATOR" "$cfg" "$temporary"
 fi
 
-if [[ "$cmd" = run && "$cfg" = "$MAIN_CONFIG" ]]; then
+if [[ "$cmd" = run && "$cfg_real" = "$MAIN_CONFIG" ]]; then
   mv -f -- "$temporary" "$MAIN_OUTPUT"
   args[config_index]="$prefix$MAIN_OUTPUT"
   exec "$REAL" "${args[@]}" > >(tee -a /var/log/pbox-core.log) 2>&1

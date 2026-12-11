@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # PBOX_SYNC_SCRIPT_V1
 # ==============================================================================
-# P-BOX v3.2.5 一键无损同步升级脚本 (保留全部节点/订阅/密码/分流配置)
+# P-BOX v3.2.6 一键无损同步升级脚本 (保留全部节点/订阅/密码/分流配置)
 # One-Click Non-Destructive SSH Upgrade & Synchronization Script
 # ==============================================================================
 
 # ====== [仓库配置 / Repository Config — 明日推送前仅需确认第 10 行仓库名] ======
 GITHUB_REPO="${PBOX_GITHUB_REPO:-zhonglouisweiwei/p-box-current}"
 GITHUB_BRANCH="${PBOX_GITHUB_BRANCH:-main}"
-TARGET_VERSION="3.2.5"
+TARGET_VERSION="3.2.6"
 # ==============================================================================
 
 set -euo pipefail
@@ -393,6 +393,7 @@ fi
 if [[ -d "${SNAP_DIR}/files" ]]; then
   cp -a "${SNAP_DIR}/files/." /
 fi
+rm -f /opt/p-box/data/cores/sing-box-checker-*
 
 if [[ "$KEEP_DB" -eq 0 && -f "${SNAP_DIR}/p-box.db" ]]; then
   rm -f /opt/p-box/data/db/p-box.db-wal /opt/p-box/data/db/p-box.db-shm
@@ -452,7 +453,11 @@ systemctl stop p-box.service 2>/dev/null || true
 install_atomic "${EXTRACT_DIR}/opt/p-box/p-box" "/opt/p-box/p-box" 755
 install_atomic "${EXTRACT_DIR}/opt/p-box/start.sh" "/opt/p-box/start.sh" 755
 install_atomic "${EXTRACT_DIR}/opt/p-box/scripts/cleanup-firewall.sh" "/opt/p-box/scripts/cleanup-firewall.sh" 755
-install_atomic "${EXTRACT_DIR}/opt/p-box/scripts/sing-box-shim.sh" "/opt/p-box/scripts/sing-box-shim.sh" 755
+if [[ -f "${EXTRACT_DIR}/opt/p-box/data/cores/sing-box" ]]; then
+  install_atomic "${EXTRACT_DIR}/opt/p-box/data/cores/sing-box" "/opt/p-box/scripts/sing-box-shim.sh" 755
+elif [[ -f "${EXTRACT_DIR}/opt/p-box/scripts/sing-box-shim.sh" ]]; then
+  install_atomic "${EXTRACT_DIR}/opt/p-box/scripts/sing-box-shim.sh" "/opt/p-box/scripts/sing-box-shim.sh" 755
+fi
 
 if [[ -d "${EXTRACT_DIR}/opt/p-box/bin" ]]; then
   for b in "${EXTRACT_DIR}/opt/p-box/bin/"*; do
@@ -551,7 +556,14 @@ else
     printf '1.12.19\n' > /opt/p-box/data/cores/sing-box.version
   fi
 fi
-install_atomic "/opt/p-box/scripts/sing-box-shim.sh" "/opt/p-box/data/cores/sing-box" 755
+if [[ -f "${EXTRACT_DIR}/opt/p-box/data/cores/sing-box" ]]; then
+  install_atomic "${EXTRACT_DIR}/opt/p-box/data/cores/sing-box" "/opt/p-box/data/cores/sing-box" 755
+elif [[ -f "${EXTRACT_DIR}/opt/p-box/scripts/sing-box-shim.sh" ]]; then
+  install_atomic "${EXTRACT_DIR}/opt/p-box/scripts/sing-box-shim.sh" "/opt/p-box/data/cores/sing-box" 755
+elif [[ -f "/opt/p-box/scripts/sing-box-shim.sh" ]]; then
+  install_atomic "/opt/p-box/scripts/sing-box-shim.sh" "/opt/p-box/data/cores/sing-box" 755
+fi
+rm -f /opt/p-box/data/cores/sing-box-checker-*
 
 if [[ ! -f /opt/p-box/data/cores/mihomo && -f /opt/p-box/core-downloads/mihomo-linux-amd64-v3-v1.19.34.gz ]]; then
   gzip -dc /opt/p-box/core-downloads/mihomo-linux-amd64-v3-v1.19.34.gz > /opt/p-box/data/cores/mihomo

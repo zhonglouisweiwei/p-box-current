@@ -4,12 +4,16 @@
 
 | 组件 | 当前版本 |
 | --- | --- |
-| P-BOX 面板 | 3.2.5 |
+| P-BOX 面板 | 3.2.6 |
 | sing-box | 1.12.19，P-BOX 兼容构建 |
 | Mihomo | 1.19.34，Linux amd64-v3 |
 
-## 当前版本（v3.2.5）
+## 当前版本（v3.2.6）
 
+- **v3.2.6 核心修复**：
+  - 修复 `sing-box` 透明包装脚本在 `nobody` (`uid=65534`) 降权模式下无法写入 `/run` 导致节点「真实延迟」报 `Timeout` 及临时测速核心无法就绪的问题（`1.12.19` 非主配置零开销直通，`mktemp` 自适应回退 `/tmp`，升级时自动清理 `sing-box-checker-*` 旧缓存副本）。
+  - 为 Nginx 所有 `*-sse` 流式检测与测速接口关闭 `proxy_buffering` 与 `gzip`，确保逐节点真延进度与实时 Mbps 下载速率毫秒级推送至浏览器。
+  - 将节点默认下载测速源切换为兼容 Cloudflare Worker / Pages 节点与常规 VPS 节点的全球高速 CDN（`https://mensura.cdn-apple.com/api/v1/gm/large`），补齐单节点测速异常结束时的 UI 状态复位，并修复独立网络测速页 `p-box-token` 鉴权参数读取。
 - **v3.2.5 核心修复**：
   - 修复主程序调用 `ip.3322.net` 因上游 TLS 证书异常导致的本机出口 IP 检测失败问题。
   - 修复原生 Sing-Box 规则集处理器截断 `@` 属性（如将 `geosite-apple@cn.srs` 错误写为 `geosite-apple.srs`）及凌晨 `03:00` 内部定时刷新返回 `401` 的缺陷；由本地 `pbox-version-mock`（`127.0.0.1:8099`）统一执行 `SRS` 魔数头校验、原子落盘与 SagerNet / `star8618` 双通道回退更新。

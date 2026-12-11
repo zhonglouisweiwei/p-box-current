@@ -100,6 +100,19 @@ server {
         return 410 '{"code":410,"message":"Upstream author repository has been retired; self-update is disabled to protect local patches."}';
     }
 
+    location ~ ^/api/(?:nodes/(?:speed-test-sse|test-batch-sse|health/check-sse)|speedtest/(?:start-sse|direct-sse))$ {
+        proxy_pass http://127.0.0.1:8383;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        gzip off;
+        chunked_transfer_encoding on;
+        proxy_read_timeout 86400;
+    }
+
     location /api/ {
         proxy_pass http://127.0.0.1:8383;
         proxy_http_version 1.1;

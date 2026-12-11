@@ -1,5 +1,18 @@
 # Changelog
 
+## [v3.2.6] - 2026-12-11
+
+### 核心修复与测速链路加固 (Latency & Streaming Speed Test Fixes)
+- **节点真实延迟 (`真延`) 与临时核心降权执行修复**：
+  - 修复 `sing-box` 透明配置转换脚本在 `p-box` 以 `uid=65534 (nobody)` 降权拉起临时检测核心（绕过宿主 `nftables` 透明代理）时，因 `/run` 目录无写入权限导致 `mktemp` 报错退出的问题。
+  - 对 `sing-box-1.12.19` 非主配置调用直接零开销 `exec` 直通（免去每次节点检测拉起 Python 翻译器的进程开销）；需要创建临时翻译配置时自动检测目录可写性并回退至 `/tmp`（保持 `0600` 权限与异常退出清理）。
+  - 在 `sync-pbox.sh` 与 `install.sh` 中统一从 `opt/p-box/data/cores/sing-box` 同步包装脚本，并自动清理残留的 `sing-box-checker-*` 历史缓存副本。
+- **Nginx SSE 实时流式零缓冲优化**：
+  - 为 `/api/nodes/{speed-test-sse,test-batch-sse,health/check-sse}` 与 `/api/speedtest/{start-sse,direct-sse}` 新增独立 Nginx 流式代理规则，显式关闭 `proxy_buffering`、`proxy_cache` 与 `gzip`，解决实时延迟进度与每秒 Mbps 速率帧被反向代理缓冲区滞留吞吐的问题。
+- **节点速度测试默认 CDN 源兼容与前端状态机加固**：
+  - 将节点测速默认下载源切换为同时兼容 Cloudflare Worker / Pages 代理节点与常规 VPS 节点的全球高速 CDN（`https://mensura.cdn-apple.com/api/v1/gm/large`），解决默认 `speed.cloudflare.com` 被 Cloudflare Worker 运行时拦截导致的下载测速超时问题。
+  - 补齐前端单节点与批量测速 `onDone` 兜底状态清理逻辑，消除后端提前结束流时单节点加载动画常驻卡死的边界缺陷；同步修复网络工具独立测速页 `p-box-token` 鉴权参数读取与模式切换源恢复逻辑。
+
 ## [v3.2.5] - 2026-12-11
 
 ### 核心修复与架构升级 (Core Fixes & Enhancements)

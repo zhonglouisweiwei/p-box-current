@@ -1,28 +1,28 @@
 {
-  "version": "3.2.5",
-  "latest": "3.2.5",
-  "latest_version": "3.2.5",
-  "tag_name": "v3.2.5",
-  "tag": "v3.2.5",
-  "published_at": "2026-12-11T09:45:00+08:00",
-  "download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.5/p-box-3.2.5-linux-amd64.tar.gz",
-  "sha256": "027cc9034cf02dde03990cbaf9f5cc09e203e74cb61641b391f1e662b6c80e5e",
-  "file_size": 72727546,
+  "version": "3.2.6",
+  "latest": "3.2.6",
+  "latest_version": "3.2.6",
+  "tag_name": "v3.2.6",
+  "tag": "v3.2.6",
+  "published_at": "2026-12-11T16:05:00+08:00",
+  "download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.6/p-box-3.2.6-linux-amd64.tar.gz",
+  "sha256": "8668a9978e10f5c5a8abaea4a1627c767ee9fdc2192580fe2eb73b84ee87b2ec",
+  "file_size": 72556001,
   "sync_script_url": "https://raw.githubusercontent.com/zhonglouisweiwei/p-box-current/main/sync-pbox.sh",
-  "sync_script_sha256": "ae610ec784bde60df546b0dea60b7c21f3cc386beca404b715dd73cab8e1243d",
-  "release_notes": "P-BOX v3.2.5 社区维护版：\n1. 修复 ip.3322.net HTTPS 证书异常导致的本机 IP 检测失败；\n2. 修复 Sing-Box SagerNet 规则集 @cn 后缀截断与凌晨 03:00 定时刷新 401 报错；\n3. 清理失效的 ghfast.top 与 testingcf.jsdelivr.net 污染镜像源；\n4. 治理 2.8GB 小磁盘膨胀（journald 32M 上限、cf_worker_usage 瘦身、空闲 SmartWorker 自动关闭）；\n5. 彻底退役 VPN / Docker / 宿主机虚拟化后台服务与自启配置，移除无用的 Web 欢迎引导设置向导，集成 pbox-core-gateway 统计兼容网关与 pbox-sync-update 一键同步。",
+  "sync_script_sha256": "b10c615cc260f7f92adb9b5e03a98484643727d9621d8c4effd133077315cadb",
+  "release_notes": "P-BOX v3.2.6 社区维护版：\n1. 修复 sing-box 透明包装脚本在 nobody (uid=65534) 降权模式下无法在 /run 创建临时文件导致节点「真实延迟」永远报 Timeout 及临时测速核心启动失败的问题（1.12.19 非主配置零开销直通，mktemp 自动回退 /tmp，升级时自动清理旧 sing-box-checker-* 缓存副本）；\n2. 为 Nginx 所有 *-sse 流式检测与测速接口显式关闭 proxy_buffering、proxy_cache 与 gzip，确保逐节点真实延迟与实时 Mbps 下载速率毫秒级推送；\n3. 将节点默认下载测速源切换为同时兼容 Cloudflare Worker / Pages 节点与常规 VPS 节点的全球高速 CDN (https://mensura.cdn-apple.com/api/v1/gm/large)，补齐单节点与批量测速 onDone 状态复位，并修复独立网络工具测速页 p-box-token 鉴权参数读取。",
   "assets": [
     {
-      "name": "p-box-3.2.5-linux-amd64.tar.gz",
-      "browser_download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.5/p-box-3.2.5-linux-amd64.tar.gz",
-      "size": 72727546,
-      "sha256": "027cc9034cf02dde03990cbaf9f5cc09e203e74cb61641b391f1e662b6c80e5e"
+      "name": "p-box-3.2.6-linux-amd64.tar.gz",
+      "browser_download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.6/p-box-3.2.6-linux-amd64.tar.gz",
+      "size": 72556001,
+      "sha256": "8668a9978e10f5c5a8abaea4a1627c767ee9fdc2192580fe2eb73b84ee87b2ec"
     },
     {
       "name": "sync-pbox.sh",
-      "browser_download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.5/sync-pbox.sh",
-      "size": 43785,
-      "sha256": "ae610ec784bde60df546b0dea60b7c21f3cc386beca404b715dd73cab8e1243d"
+      "browser_download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.6/sync-pbox.sh",
+      "size": 44534,
+      "sha256": "b10c615cc260f7f92adb9b5e03a98484643727d9621d8c4effd133077315cadb"
     }
   ]
 }

@@ -67,6 +67,7 @@ publish_core_archive app/data/cores/sing-box-1.12.19 sing-box-pbox-1.12.19-linux
 publish_core_archive app/data/cores/mihomo mihomo-linux-amd64-v3-v1.19.34.gz
 chmod 755 "$app_dir"/bin/* "$app_dir"/scripts/*.sh "$app_dir"/data/scripts/*.sh
 chmod 755 "$app_dir"/data/cores/{sing-box,sing-box-1.12.19,mihomo}
+rm -f "$app_dir"/data/cores/sing-box-checker-*
 cp -a system/etc/. "$root/etc/"
 mkdir -p -- "$root/usr/local/sbin" "$root/usr/local/bin"
 install -m 755 system/usr/local/sbin/pbox-*.py "$root/usr/local/sbin/"
