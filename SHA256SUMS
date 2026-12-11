@@ -461,6 +461,10 @@ eac7255208bf3ab3d59de7acf00d3847743a240c3349c96025f93ba0fc98e7ac  system/etc/pbo
 70d0211e805bee18b43164f5fd117ca264dc6d0bc29f5180e5957f388a9d93df  system/etc/pbox-guard.conf.example
 0ff3769656df8f16b535973b7cac188c7490a5035f7742c7f1ae92a330a12195  system/etc/pbox-panel-ingress.nft
 b8fc222d5c000761b67e9bdc972f757a82717be731e9dfa0865bf3b17065721d  system/etc/pbox-upstream.conf
+1a6e68fc7c738dd7458cf4905d15f21c4abbb68724d9d4b2fcd3df876dd07673  system/etc/security/limits.d/99-pbox.conf
+fdeabe74990862cf2eb8bdfd186a364b2acfb33c36c57a141173de9dc953d660  system/etc/sysctl.d/99-p-box.conf
+00c7e8be201e751d63fc9c521f2dd2d169b0ddda427c6fc8169b796977fb1be4  system/etc/sysctl.d/99-pbox-network.conf
+c05c5c8d100df0d42a56c82ae5ca640a2b04e169feb34787c291f472301fdae7  system/etc/sysctl.d/99-pbox.conf
 2e7589e03c9e103798a60b6fc61b83eca6d0e50c62b05cca38e1f6df6be5222d  system/etc/systemd/journald.conf.d/pbox-size-cap.conf
 a315e8f721dacfbecd96ba60466518f0ddd3a6181a6efea74d1a73206b456aa5  system/etc/systemd/system/logrotate.timer.d/pbox-hourly.conf
 52a09412d852d8fb97f82e037dcc8c7a08b5b826255b3c6e503be5011dfcc9e9  system/etc/systemd/system/p-box.service

@@ -212,14 +212,24 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
   log_ok "SHA256 校验通过: ${ACTUAL_HASH}"
   tar -tzf "$STAGE_DIR/$TARBALL_NAME" >/dev/null
   python3 - <<'PY'
-import sqlite3
+import json, os, sqlite3, subprocess
 conn = sqlite3.connect("file:/opt/p-box/data/db/p-box.db?mode=ro", uri=True)
 subs = conn.execute("SELECT COUNT(*) FROM subscriptions").fetchone()[0]
 mnodes = conn.execute("SELECT COUNT(*) FROM manual_nodes").fetchone()[0]
 snodes = conn.execute("SELECT COUNT(*) FROM subscription_nodes").fetchone()[0]
 bloat = conn.execute("SELECT COUNT(*) FROM cf_worker_usage WHERE usage_count = 0").fetchone()[0]
 conn.close()
-print(f"[DRY-RUN] 检测到现有订阅: {subs} 个, 节点: {mnodes + snodes} 个, 可清理 cf_worker_usage 膨胀记录: {bloat} 条")
+retired_candidates = {
+    "docker-ce", "docker-ce-cli", "docker.io", "containerd.io", "containerd",
+    "qemu-system", "qemu-system-x86", "qemu-kvm", "libvirt-daemon", "libvirt-daemon-system",
+    "strongswan", "strongswan-starter", "strongswan-charon", "xl2tpd", "wireguard", "wireguard-tools",
+}
+out = subprocess.run(["dpkg-query", "-W", "-f=${db:Status-Abbrev}\t${Package}\n"], capture_output=True, text=True)
+installed_retired = [
+    line.split("\t", 1)[1] for line in out.stdout.splitlines()
+    if line.startswith("ii\t") and line.split("\t", 1)[1].split(":", 1)[0] in retired_candidates
+]
+print(f"[DRY-RUN] 检测到现有订阅: {subs} 个, 节点: {mnodes + snodes} 个, 可清理 cf_worker_usage 膨胀记录: {bloat} 条, 待退役冗余软件包: {len(installed_retired)} 个")
 PY
   log_ok "--dry-run 演练完成，线上服务未做任何改动。"
   exit 0
@@ -316,6 +326,12 @@ backup_if_exists "/etc/pbox-core-update.conf"
 backup_if_exists "/etc/pbox-panel-ingress.nft"
 backup_if_exists "/etc/pbox-upstream.conf"
 backup_if_exists "/etc/systemd/timesyncd.conf"
+backup_if_exists "/opt/p-box/data/ikev2/ikev2.json"
+backup_if_exists "/opt/p-box/data/l2tp/l2tp.json"
+backup_if_exists "/opt/p-box/data/wireguard"
+backup_if_exists "/opt/p-box/data/wireguard.json"
+backup_if_exists "/opt/p-box/data/inbound/server.db"
+backup_if_exists "/etc/wireguard"
 
 for f in /usr/local/sbin/pbox-*.py /etc/systemd/system/p-box.service /etc/systemd/system/pbox-*.service /etc/systemd/system/pbox-*.timer; do
   [[ -e "$f" ]] && backup_if_exists "$f"
@@ -472,13 +488,33 @@ for py in "${EXTRACT_DIR}/usr/local/sbin/"*.py; do
 done
 install_atomic "${EXTRACT_DIR}/usr/local/bin/pbox-sync-update" "/usr/local/bin/pbox-sync-update" 755
 
-# 4) Systemd 服务、Nginx 与系统配置 (保留用户已有 pbox-guard.conf / pbox-core-update.conf)
+# 4) Systemd 服务、Nginx 与系统基线配置 (保留用户已有 pbox-guard.conf / pbox-core-update.conf)
 for unit in "${EXTRACT_DIR}/etc/systemd/system/"*; do
   [[ -f "$unit" ]] && install_atomic "$unit" "/etc/systemd/system/$(basename "$unit")" 644
 done
 
+if [[ -f "${EXTRACT_DIR}/etc/systemd/system/logrotate.timer.d/pbox-hourly.conf" ]]; then
+  install_atomic "${EXTRACT_DIR}/etc/systemd/system/logrotate.timer.d/pbox-hourly.conf" "/etc/systemd/system/logrotate.timer.d/pbox-hourly.conf" 644
+fi
+if [[ -f "${EXTRACT_DIR}/etc/systemd/journald.conf.d/pbox-size-cap.conf" ]]; then
+  install_atomic "${EXTRACT_DIR}/etc/systemd/journald.conf.d/pbox-size-cap.conf" "/etc/systemd/journald.conf.d/pbox-size-cap.conf" 644
+fi
+
 install_atomic "${EXTRACT_DIR}/etc/pbox-panel-ingress.nft" "/etc/pbox-panel-ingress.nft" 644
 install_atomic "${EXTRACT_DIR}/etc/logrotate.d/pbox-core" "/etc/logrotate.d/pbox-core" 644
+if [[ -f "${EXTRACT_DIR}/etc/logrotate.d/nginx" ]]; then
+  install_atomic "${EXTRACT_DIR}/etc/logrotate.d/nginx" "/etc/logrotate.d/nginx" 644
+fi
+
+if [[ -d "${EXTRACT_DIR}/etc/sysctl.d" ]]; then
+  for sc in "${EXTRACT_DIR}/etc/sysctl.d/"*.conf; do
+    [[ -f "$sc" ]] && install_atomic "$sc" "/etc/sysctl.d/$(basename "$sc")" 644
+  done
+  sysctl --system >/dev/null 2>&1 || true
+fi
+if [[ -f "${EXTRACT_DIR}/etc/security/limits.d/99-pbox.conf" ]]; then
+  install_atomic "${EXTRACT_DIR}/etc/security/limits.d/99-pbox.conf" "/etc/security/limits.d/99-pbox.conf" 644
+fi
 
 if [[ ! -f /etc/pbox-core-update.conf ]]; then
   install_atomic "${EXTRACT_DIR}/etc/pbox-core-update.conf" "/etc/pbox-core-update.conf" 644
@@ -525,9 +561,180 @@ fi
 log_ok "v${TARGET_VERSION} 核心组件、前端与守护服务已全部原子安装到位"
 
 # ==============================================================================
-# Step 5: 100% 保留个人数据并执行安全数据库/NTP 迁移 (Safe DB & NTP Migrations)
+# Step 5: 退役 Docker/VM/VPN 后台服务与无损配置迁移 (Retire Legacy Services & Safe Migrations)
 # ==============================================================================
-log_step "[5/7] 执行无损配置迁移 (100% 保留订阅、节点、密码与分流规则)"
+log_step "[5/7] 退役 Docker/虚拟机/VPN 后台服务并执行无损配置迁移"
+
+# 5A) 停止并禁用 Docker、宿主机虚拟化 (libvirt/KVM，保留客户机工具 qemu-guest-agent / open-vm-tools!) 及 VPN 后台服务
+for unit in docker.service docker.socket containerd.service \
+            libvirtd.service libvirtd.socket libvirtd-ro.socket libvirtd-admin.socket \
+            libvirtd-tcp.socket libvirtd-tls.socket libvirt-guests.service \
+            virtlogd.service virtlogd.socket virtlockd.service virtlockd.socket \
+            xl2tpd.service strongswan-starter.service strongswan.service ipsec.service charon.service; do
+  systemctl stop "$unit" >/dev/null 2>&1 || true
+  systemctl disable "$unit" >/dev/null 2>&1 || true
+done
+
+while IFS= read -r wg_unit; do
+  [[ -n "$wg_unit" ]] || continue
+  systemctl stop "$wg_unit" >/dev/null 2>&1 || true
+  systemctl disable "$wg_unit" >/dev/null 2>&1 || true
+done < <(
+  systemctl list-units --all --no-legend 'wg-quick@*.service' 2>/dev/null | awk '{print $1}'
+  for cf in /etc/wireguard/*.conf; do
+    [[ -f "$cf" ]] && echo "wg-quick@$(basename "${cf%.conf}").service"
+  done
+)
+
+# 5B) 移除残留的 wg* / docker0 / virbr0 虚拟网卡并清理 VPN/Docker 防火墙规则链
+while IFS= read -r wg_if; do
+  [[ -n "$wg_if" ]] || continue
+  ip link set "$wg_if" down >/dev/null 2>&1 || true
+  ip link delete "$wg_if" >/dev/null 2>&1 || true
+done < <(ip -o link show type wireguard 2>/dev/null | awk -F': ' '{print $2}' | cut -d'@' -f1)
+
+for br_if in docker0 virbr0 virbr0-nic; do
+  if ip link show "$br_if" >/dev/null 2>&1; then
+    ip link set "$br_if" down >/dev/null 2>&1 || true
+    ip link delete "$br_if" >/dev/null 2>&1 || true
+  fi
+done
+
+for chain in IKEV2_PROXY L2TP_PROXY WG_PROXY; do
+  iptables -t mangle -D PREROUTING -j "$chain" 2>/dev/null || true
+  iptables -t nat -D PREROUTING -j "$chain" 2>/dev/null || true
+  iptables -t nat -D POSTROUTING -j "$chain" 2>/dev/null || true
+  iptables -D FORWARD -j "$chain" 2>/dev/null || true
+  for tbl in mangle nat filter; do
+    iptables -t "$tbl" -F "$chain" 2>/dev/null || true
+    iptables -t "$tbl" -X "$chain" 2>/dev/null || true
+  done
+done
+
+if command -v nft >/dev/null 2>&1; then
+  for tbl in "inet wireguard" "ip wireguard" "inet docker" "ip docker"; do
+    nft flush table $tbl 2>/dev/null || true
+    nft delete table $tbl 2>/dev/null || true
+  done
+fi
+
+# 清理 /etc/wireguard/*.conf 自启配置 (原文件已在 Step 3 备份至 ${BACKUP_DIR}/files)
+rm -f /etc/wireguard/*.conf 2>/dev/null || true
+rmdir /etc/wireguard 2>/dev/null || true
+
+# 5C) 关闭 P-Box 数据目录中的 VPN 自启配置 (防止 p-box 启动时自动拉起 WireGuard / IKEv2 / L2TP)
+VPN_RETIRE_NOTE="$(python3 - <<'PY'
+import json, os, sqlite3
+
+retired_items = []
+
+def disable_vpn_json(path, label):
+    if not os.path.isfile(path):
+        return
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return
+    if not isinstance(data, dict):
+        return
+    changed = False
+    for key in ("enabled", "auto_start", "autoStart"):
+        if key in data and data[key] is not False:
+            data[key] = False
+            changed = True
+    cfg = data.get("config")
+    if isinstance(cfg, dict):
+        for key in ("enabled", "auto_start", "autoStart"):
+            if key in cfg and cfg[key] is not False:
+                cfg[key] = False
+                changed = True
+    servers = data.get("servers")
+    if isinstance(servers, list):
+        for srv in servers:
+            if isinstance(srv, dict):
+                for key in ("enabled", "auto_start", "autoStart"):
+                    if key in srv and srv[key] is not False:
+                        srv[key] = False
+                        changed = True
+    if changed:
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+        retired_items.append(label)
+
+disable_vpn_json("/opt/p-box/data/ikev2/ikev2.json", "ikev2.json")
+disable_vpn_json("/opt/p-box/data/l2tp/l2tp.json", "l2tp.json")
+disable_vpn_json("/opt/p-box/data/wireguard/wireguard.json", "wireguard.json")
+disable_vpn_json("/opt/p-box/data/wireguard.json", "data/wireguard.json")
+
+inbound_db = "/opt/p-box/data/inbound/server.db"
+if os.path.isfile(inbound_db):
+    try:
+        ic = sqlite3.connect(inbound_db, timeout=10)
+        icur = ic.cursor()
+        inb_tables = {r[0] for r in icur.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "inbound_services" in inb_tables:
+            icur.execute("UPDATE inbound_services SET enabled = 0 WHERE LOWER(protocol) = 'wireguard' AND enabled != 0")
+            if icur.rowcount > 0:
+                retired_items.append(f"inbound_wireguard({icur.rowcount})")
+        ic.commit()
+        icur.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        ic.close()
+    except Exception:
+        pass
+
+print(", ".join(retired_items) if retired_items else "clean")
+PY
+)"
+
+# 5D) 若检测到已安装的冗余 Docker / 宿主机 QEMU-libvirt / VPN 软件包，在无 apt 锁冲突时自动卸载回收空间 (绝不卸载客户机工具与基础网络组件)
+RETIRED_CANDIDATES=(
+  docker-ce docker-ce-cli docker-buildx-plugin docker-compose-plugin docker-ce-rootless-extras
+  docker.io docker-cli docker-compose containerd.io containerd runc
+  qemu-system qemu-system-x86 qemu-system-common qemu-system-data qemu-system-gui qemu-kvm qemu-block-extra qemu-utils
+  libvirt-daemon libvirt-daemon-system libvirt-daemon-system-systemd libvirt-daemon-driver-qemu libvirt-clients virtinst
+  strongswan strongswan-starter strongswan-charon strongswan-libcharon libcharon-extra-plugins charon-systemd
+  xl2tpd wireguard wireguard-tools
+)
+INSTALLED_RETIRED=()
+if command -v dpkg-query >/dev/null 2>&1; then
+  while IFS= read -r pkg_name; do
+    [[ -n "$pkg_name" ]] && INSTALLED_RETIRED+=("$pkg_name")
+  done < <(
+    dpkg-query -W -f='${db:Status-Abbrev}\t${Package}\n' "${RETIRED_CANDIDATES[@]}" 2>/dev/null \
+      | awk -F'\t' '$1 ~ /^ii/ {split($2, a, ":"); print a[1]}' | sort -u
+  )
+fi
+
+if (( ${#INSTALLED_RETIRED[@]} > 0 )); then
+  APT_LOCKED=0
+  if command -v fuser >/dev/null 2>&1; then
+    if fuser /var/lib/dpkg/lock /var/lib/dpkg/lock-frontend /var/lib/apt/lists/lock >/dev/null 2>&1; then
+      APT_LOCKED=1
+    fi
+  fi
+  if [[ "$APT_LOCKED" -eq 0 ]]; then
+    log_info "检测到已退役的冗余软件包 (${INSTALLED_RETIRED[*]})，正在自动卸载以回收根分区空间..."
+    apt-mark manual iproute2 nftables iptables nginx nginx-common python3 curl openssl ca-certificates \
+                    logrotate systemd systemd-timesyncd procps gzip tar coreutils \
+                    qemu-guest-agent open-vm-tools >/dev/null 2>&1 || true
+    if DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=5 \
+         -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
+         purge "${INSTALLED_RETIRED[@]}" >/dev/null 2>&1; then
+      DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=5 autoremove --purge >/dev/null 2>&1 || true
+      apt-get clean >/dev/null 2>&1 || true
+      log_ok "已卸载冗余 Docker/VM/VPN 软件包并回收磁盘空间"
+    else
+      log_warn "冗余软件包卸载未完成 (服务与自启已全部停用，不影响主流程)"
+    fi
+  else
+    log_warn "检测到系统 apt/dpkg 锁正被占用，跳过软件包卸载 (相关后台服务与自启已全部停用)"
+  fi
+fi
+log_ok "Docker / 虚拟机 / VPN 后台服务与自启配置已退役对齐 (VPN 数据状态: ${VPN_RETIRE_NOTE})"
 
 MIGRATION_SUMMARY="$(python3 - <<'PY'
 import json, sqlite3
@@ -636,6 +843,14 @@ if "smart_worker_config" in tables:
             cur.execute("UPDATE smart_worker_config SET enabled = 0 WHERE id = 1")
             changes.append("disabled idle SmartWorker (0 CF nodes)")
 
+# 6. 禁用任何残留的 wireguard 服务表自启标记 (绝不改动 warp_configs 及任何正常代理节点)
+for wg_tbl in sorted(t for t in tables if t.startswith("wireguard")):
+    cols = {r[1] for r in cur.execute(f"PRAGMA table_info({wg_tbl})")}
+    if "enabled" in cols:
+        cur.execute(f"UPDATE {wg_tbl} SET enabled = 0 WHERE enabled != 0")
+    if "auto_start" in cols:
+        cur.execute(f"UPDATE {wg_tbl} SET auto_start = 0 WHERE auto_start != 0")
+
 subs_cnt = cur.execute("SELECT COUNT(*) FROM subscriptions").fetchone()[0] if "subscriptions" in tables else 0
 mnodes_cnt = cur.execute("SELECT COUNT(*) FROM manual_nodes").fetchone()[0] if "manual_nodes" in tables else 0
 snodes_cnt = cur.execute("SELECT COUNT(*) FROM subscription_nodes").fetchone()[0] if "subscription_nodes" in tables else 0
@@ -689,11 +904,11 @@ if command -v nft >/dev/null 2>&1; then
   systemctl enable --now pbox-panel-ingress.service >/dev/null 2>&1 || systemctl restart pbox-panel-ingress.service >/dev/null 2>&1 || true
 fi
 
-systemctl enable pbox-version-mock.service pbox-core-gateway.service p-box.service pbox-core-update.timer pbox-guard.timer >/dev/null 2>&1 || true
+systemctl enable pbox-version-mock.service pbox-core-gateway.service p-box.service pbox-core-update.timer pbox-guard.timer logrotate.timer >/dev/null 2>&1 || true
 systemctl restart pbox-version-mock.service
 systemctl restart pbox-core-gateway.service
 systemctl restart p-box.service
-systemctl start pbox-core-update.timer pbox-guard.timer >/dev/null 2>&1 || true
+systemctl start pbox-core-update.timer pbox-guard.timer logrotate.timer >/dev/null 2>&1 || true
 
 if nginx -t >/dev/null 2>&1; then
   systemctl enable --now nginx >/dev/null 2>&1 || true
