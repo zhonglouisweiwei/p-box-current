@@ -95,6 +95,7 @@ def parse_scan_args(scan_args):
     has_speed = False
     has_syn = False
     has_help = False
+    has_threshold = False
     top_loc = None
 
     i = 0
@@ -130,6 +131,8 @@ def parse_scan_args(scan_args):
                     port = int(v)
                 except ValueError:
                     pass
+            elif k == "--threshold":
+                has_threshold = True
             i += 1
             continue
         if a.startswith("--") and i + 1 < len(scan_args):
@@ -147,6 +150,8 @@ def parse_scan_args(scan_args):
                     port = int(v)
                 except ValueError:
                     pass
+            elif a == "--threshold":
+                has_threshold = True
             i += 2
             continue
         i += 1
@@ -158,6 +163,7 @@ def parse_scan_args(scan_args):
         "has_speed": has_speed,
         "has_syn": has_syn,
         "has_help": has_help,
+        "has_threshold": has_threshold,
         "top_loc": top_loc,
     }
 
@@ -173,15 +179,16 @@ def build_expanded_scan_args(scan_args, meta):
         expanded = top_n
 
     out = list(scan_args)
-    if expanded == top_n:
-        return out
-    loc = meta["top_loc"]
-    if loc is None:
-        out.extend(["--top", str(expanded)])
-    elif loc[0] == "next":
-        out[loc[1]] = str(expanded)
-    elif loc[0] == "eq":
-        out[loc[1]] = f"--top={expanded}"
+    if not meta.get("has_threshold"):
+        out.extend(["--threshold", "350"])
+    if expanded != top_n:
+        loc = meta["top_loc"]
+        if loc is None:
+            out.extend(["--top", str(expanded)])
+        elif loc[0] == "next":
+            out[loc[1]] = str(expanded)
+        elif loc[0] == "eq":
+            out[loc[1]] = f"--top={expanded}"
     return out
 
 
@@ -341,6 +348,7 @@ def filter_results_against_targets(results, targets, port):
                 outcome_cache[key] = "conn_fail"
 
     accepted = []
+    non_restricted = []
     for item in results:
         if not isinstance(item, dict):
             continue
@@ -348,11 +356,14 @@ def filter_results_against_targets(results, targets, port):
         if not ip:
             continue
         outs = [outcome_cache.get((ip, t["sni"], t["host"]), "conn_fail") for t in active_targets]
-        if "restricted" in outs or "conn_fail" in outs:
+        if "restricted" in outs:
+            continue
+        non_restricted.append(item)
+        if "conn_fail" in outs:
             continue
         accepted.append(item)
 
-    return accepted if accepted else list(results)
+    return accepted if accepted else non_restricted
 
 
 def stream_stderr(pipe):

@@ -6,8 +6,8 @@
   "tag": "v3.2.7",
   "published_at": "2026-12-31T22:30:00+08:00",
   "download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.7/p-box-3.2.7-linux-amd64.tar.gz",
-  "sha256": "7eba1018546e3c184e3d0aacc637932909d030f230d4e6c875f9aae15e2f7d7a",
-  "file_size": 72363056,
+  "sha256": "3e48a38356dbe5b6bb5545814a41396e20e34095af5ca85891a028a9d25696cd",
+  "file_size": 72363098,
   "sync_script_url": "https://raw.githubusercontent.com/zhonglouisweiwei/p-box-current/main/sync-pbox.sh",
   "sync_script_sha256": "3f45090904d02f55a285728f4341986eb29bed42e782ba817349c019c7778617",
   "release_notes": "P-BOX v3.2.7 社区维护版：\n1. 新增 pbox-cfip 物理 WAN 直连绕过与 Cloudflare Error 1034 受限边缘 IP 自动过滤包装层：自动降权 uid=65534 (nobody) 匹配 nftables 豁免直出物理 WAN，无需在优选扫描期间停止 sing-box TUN 代理；结合本地回环只读接口 127.0.0.1:8666/internal/cf-probe-targets 对本机 L7 WS/HTTPUpgrade/gRPC TLS 节点域名执行真实 SNI + Host 复核，精准剔除 Error 1034/1003/1000 受限边缘 IP；\n2. 在 pbox-version-mock 中新增 127.0.0.1:8666 回环自动应用桥接服务与定时优选完成监听机制，全面打通手动替换节点 IP 与后台定时优选后的 sing-box 配置自动重新生成及热重载闭环（proxy_restarted: true）；\n3. 升级前端 Cloudflare 优选面板：默认启用 tool 零断网扫描绕过模式，支持在节点替换、智能替换与定时优选任务中自动识别手动创建的 WS/HTTPUpgrade/gRPC Cloudflare 兼容节点（自动排除订阅节点及 Reality/Hysteria2/TUIC/WireGuard 等协议），并补齐配置热应用兜底联动；\n4. 加固 /etc/logrotate.d/pbox-core（su root root + size 50M / maxsize 50M + rotate 2 + copytruncate）与升级前超限日志自动清理，配合每小时 logrotate.timer 严控 /var/log/pbox-core.log 体积上限，防止小容量根分区满盘。",
@@ -15,8 +15,8 @@
     {
       "name": "p-box-3.2.7-linux-amd64.tar.gz",
       "browser_download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.7/p-box-3.2.7-linux-amd64.tar.gz",
-      "size": 72363056,
-      "sha256": "7eba1018546e3c184e3d0aacc637932909d030f230d4e6c875f9aae15e2f7d7a"
+      "size": 72363098,
+      "sha256": "3e48a38356dbe5b6bb5545814a41396e20e34095af5ca85891a028a9d25696cd"
     },
     {
       "name": "sync-pbox.sh",
