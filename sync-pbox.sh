@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # PBOX_SYNC_SCRIPT_V1
 # ==============================================================================
-# P-BOX v3.2.6 一键无损同步升级脚本 (保留全部节点/订阅/密码/分流配置)
+# P-BOX v3.2.7 一键无损同步升级脚本 (保留全部节点/订阅/密码/分流配置)
 # One-Click Non-Destructive SSH Upgrade & Synchronization Script
 # ==============================================================================
 
 # ====== [仓库配置 / Repository Config — 明日推送前仅需确认第 10 行仓库名] ======
 GITHUB_REPO="${PBOX_GITHUB_REPO:-zhonglouisweiwei/p-box-current}"
 GITHUB_BRANCH="${PBOX_GITHUB_BRANCH:-main}"
-TARGET_VERSION="3.2.6"
+TARGET_VERSION="3.2.7"
 # ==============================================================================
 
 set -euo pipefail
@@ -249,6 +249,12 @@ MaxRetentionSec=14day
 EOF
 systemctl restart systemd-journald 2>/dev/null || true
 journalctl --vacuum-size=32M >/dev/null 2>&1 || true
+if [[ -f /etc/logrotate.d/pbox-core ]] && command -v logrotate >/dev/null 2>&1; then
+  logrotate /etc/logrotate.d/pbox-core >/dev/null 2>&1 || true
+fi
+if [[ -f /var/log/pbox-core.log ]] && (( $(stat -c %s /var/log/pbox-core.log 2>/dev/null || echo 0) > 52428800 )); then
+  truncate -s 0 /var/log/pbox-core.log 2>/dev/null || true
+fi
 apt-get clean >/dev/null 2>&1 || true
 rm -rf /tmp/pbox-sync-stage.* /tmp/pbox-web-stage.* /tmp/p-box-update* 2>/dev/null || true
 
@@ -495,6 +501,14 @@ if [[ -d /opt/p-box/frontend-20261204 ]]; then
   rm -rf "/opt/p-box/.frontend-20261204.old.$$"
 else
   mv "$FRONTEND_TMP" /opt/p-box/frontend-20261204
+fi
+if [[ -d /opt/p-box/public/panel-20261204-nav ]]; then
+  PUBLIC_TMP="/opt/p-box/.public.new.$$"
+  rm -rf "$PUBLIC_TMP"
+  cp -a /opt/p-box/frontend-20261204 "$PUBLIC_TMP"
+  mv /opt/p-box/public "/opt/p-box/.public.old.$$"
+  mv "$PUBLIC_TMP" /opt/p-box/public
+  rm -rf "/opt/p-box/.public.old.$$"
 fi
 
 # 3) Python sidecars 与 CLI 升级工具
@@ -931,7 +945,8 @@ systemctl enable pbox-version-mock.service pbox-core-gateway.service p-box.servi
 systemctl restart pbox-version-mock.service
 systemctl restart pbox-core-gateway.service
 systemctl restart p-box.service
-systemctl start pbox-core-update.timer pbox-auto-update.timer pbox-guard.timer logrotate.timer >/dev/null 2>&1 || true
+systemctl start pbox-core-update.timer pbox-auto-update.timer pbox-guard.timer >/dev/null 2>&1 || true
+systemctl restart logrotate.timer >/dev/null 2>&1 || true
 
 if nginx -t >/dev/null 2>&1; then
   systemctl enable --now nginx >/dev/null 2>&1 || true

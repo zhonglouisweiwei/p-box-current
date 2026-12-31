@@ -4,12 +4,17 @@
 
 | 组件 | 当前版本 |
 | --- | --- |
-| P-BOX 面板 | 3.2.6 |
+| P-BOX 面板 | 3.2.7 |
 | sing-box | 1.12.19，P-BOX 兼容构建 |
 | Mihomo | 1.19.34，Linux amd64-v3 |
 
-## 当前版本（v3.2.6）
+## 当前版本（v3.2.7）
 
+- **v3.2.7 核心修复**：
+  - 新增 `pbox-cfip` 物理 WAN 直连绕过与 Cloudflare `Error 1034` 受限边缘 IP 自动过滤包装层（自动降权 `uid=65534` 匹配 `nftables` 豁免直出物理 WAN，无需停用 `sing-box` TUN 代理；结合本地回环只读接口 `127.0.0.1:8666/internal/cf-probe-targets` 对本机 L7 `WS`/`HTTPUpgrade`/`gRPC` TLS 节点域名执行真实 `SNI + Host` 探测，自动剔除触发 `Error 1034/1003/1000` 的受限边缘 IP）。
+  - 在 `pbox-version-mock` 中新增 `127.0.0.1:8666` 回环自动应用桥接服务与定时优选日志监听机制，彻底打通节点 IP 替换与后台定时优选后的 `sing-box` 配置自动重生成及热重载闭环（`proxy_restarted: true`）。
+  - 升级前端 Cloudflare 优选面板：默认启用 `tool` 零断网扫描绕过模式，支持在手动替换、智能替换与定时优选任务中自动识别手动创建的 `WS`/`HTTPUpgrade`/`gRPC` Cloudflare 兼容节点（自动排除订阅节点及 `Reality`/`Hysteria2`/`TUIC`/`WireGuard` 等协议），并补齐前端配置应用兜底联动。
+  - 加固 `/etc/logrotate.d/pbox-core`（`su root root` + `size 50M` / `maxsize 50M` + `rotate 2` + `copytruncate`）与升级前超限日志自动清理，配合每小时 `logrotate.timer` 严控 `/var/log/pbox-core.log` 体积上限，保障小容量磁盘长期稳定运行。
 - **v3.2.6 核心修复**：
   - 全面打通 Web 面板「系统更新」（检查更新、立即更新、强制重装、自动更新开关持久化 + `pbox-auto-update.timer` 后台定时升级、GitHub 更新代理选择与失败自动回退直连），基于 `systemd-run` 独立 cgroup 与 `flock` 并发锁执行 `SHA-256` 校验、SQLite 热备快照与全量无损原子替换。
   - 打通「核心管理」页面 Sing-Box 与 Mihomo 双核心在线版本检查、更新与重装（Sing-Box 严格保护 `sing-box` 透明包装脚本与 `sing-box-real` 指针并预检配置兼容性；Mihomo 对接官方 `MetaCubeX/mihomo` Release 并校验可执行性），同时修复 Mihomo GeoIP / GeoSite / MMDB / `.mrs` 规则集更新源与多通道自动回退。

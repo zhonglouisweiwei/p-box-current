@@ -153,6 +153,26 @@ server {
         proxy_read_timeout 86400;
     }
 
+    location = /_sidecar_token_sync {
+        internal;
+        proxy_pass http://127.0.0.1:8099/internal/auth-sync;
+        proxy_method GET;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+
+    location = /api/cloudflare/replace-node-ip {
+        auth_request /_sidecar_token_sync;
+        proxy_pass http://127.0.0.1:8383;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header Connection close;
+        proxy_read_timeout 120;
+    }
+
     location /api/ {
         proxy_pass http://127.0.0.1:8383;
         proxy_http_version 1.1;

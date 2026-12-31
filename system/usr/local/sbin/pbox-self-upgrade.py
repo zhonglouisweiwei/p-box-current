@@ -32,7 +32,7 @@ import urllib.request
 
 DEFAULT_REPO = "zhonglouisweiwei/p-box-current"
 DEFAULT_BRANCH = "main"
-FALLBACK_VERSION = "3.2.6"
+FALLBACK_VERSION = "3.2.7"
 
 UPSTREAM_CONF = "/etc/pbox-upstream.conf"
 DB_PATH = "/opt/p-box/data/db/p-box.db"
@@ -561,6 +561,15 @@ def disk_rescue_and_backup(backup_dir, exclude_stage_dir=""):
     )
     subprocess.run(["systemctl", "restart", "systemd-journald"], capture_output=True)
     subprocess.run(["journalctl", "--vacuum-size=32M"], capture_output=True)
+    if os.path.isfile("/etc/logrotate.d/pbox-core") and shutil.which("logrotate"):
+        subprocess.run(["logrotate", "/etc/logrotate.d/pbox-core"], capture_output=True)
+    if os.path.isfile("/var/log/pbox-core.log"):
+        try:
+            if os.path.getsize("/var/log/pbox-core.log") > 50 * 1048576:
+                with open("/var/log/pbox-core.log", "r+b") as lfh:
+                    lfh.truncate(0)
+        except OSError:
+            pass
     subprocess.run(["apt-get", "clean"], capture_output=True)
     excl = os.path.realpath(exclude_stage_dir) if exclude_stage_dir else ""
     for pattern in ("/tmp/pbox-sync-stage.*", "/tmp/pbox-web-stage.*", "/tmp/p-box-update*"):
@@ -775,8 +784,10 @@ def apply_extracted_release(extract_dir, target_ver, repo, branch):
     else:
         os.rename(fe_tmp, "/opt/p-box/frontend-20261204")
 
-    # Also sync /opt/p-box/public if present in release
+    # Also sync /opt/p-box/public if present in release (or mirror frontend-20261204 if /opt/p-box/public exists)
     pub_src = os.path.join(extract_dir, "opt/p-box/public")
+    if not os.path.isdir(pub_src) and os.path.isdir("/opt/p-box/public/panel-20261204-nav"):
+        pub_src = fe_src
     if os.path.isdir(pub_src):
         pub_tmp = f"/opt/p-box/.public.new.{os.getpid()}"
         pub_old = f"/opt/p-box/.public.old.{os.getpid()}"
@@ -1051,9 +1062,10 @@ def execute_upgrade(target_ver, proxy_prefix, force_reinstall=False, local_dir="
         subprocess.run(["systemctl", "restart", "p-box.service"], check=True)
         subprocess.run(["systemctl", "reload", "nginx"], check=True)
         subprocess.run(
-            ["systemctl", "start", "pbox-core-update.timer", "pbox-auto-update.timer", "logrotate.timer"],
+            ["systemctl", "start", "pbox-core-update.timer", "pbox-auto-update.timer"],
             capture_output=True,
         )
+        subprocess.run(["systemctl", "restart", "logrotate.timer"], capture_output=True)
         if os.path.isfile("/etc/pbox-guard.conf") and (os.stat("/etc/pbox-guard.conf").st_mode & 0o777) == 0o600:
             subprocess.run(["systemctl", "enable", "--now", "pbox-guard.timer"], capture_output=True)
 
@@ -1147,7 +1159,7 @@ def run_auto_check():
 
 def main():
     parser = argparse.ArgumentParser(description="P-BOX cgroup-isolated self-updater")
-    parser.add_argument("--version", default="", help="Target semver (e.g. 3.2.6)")
+    parser.add_argument("--version", default="", help="Target semver (e.g. 3.2.7)")
     parser.add_argument("--proxy", default=None, help="GitHub proxy prefix or preset ID")
     parser.add_argument("--force-reinstall", action="store_true", help="Allow reinstalling current version")
     parser.add_argument("--auto-check", action="store_true", help="Run scheduled auto-update check")

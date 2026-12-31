@@ -1,5 +1,21 @@
 # Changelog
 
+## [v3.2.7] - 2026-12-31
+
+### Cloudflare 优选 IP 全链路直连绕过、受限节点过滤与无感热重载 (Cloudflare Preferred-IP End-to-End Integration & Disk Guard)
+- **Cloudflare 优选扫描物理 WAN 直连绕过与 `Error 1034` 受限边缘 IP 自动过滤 (`pbox-cfip` 包装层)**：
+  - 将原生优选扫描工具迁移为 `pbox-cfip-real`，新增 `pbox-cfip` 透明包装层：无论由面板后端 `CFIPExecutor` 调用或管理员在终端以 `root` 手动执行，均自动降权至 `uid=65534 (nobody)` 运行，直接命中 `sing-box` `nftables` `meta skuid 65534 return` 豁免规则走物理 WAN 出口，无需在扫描期间停止 `sing-box` TUN 代理。
+  - 新增本地回环只读探测目标提取接口 `GET 127.0.0.1:8666/internal/cf-probe-targets`（严格校验 `127.0.0.1` 来源并拒绝代理转发头，仅提取本机已启用 L7 `WS`/`HTTPUpgrade`/`gRPC` TLS 节点的公网 `{sni, host}` 域名对，零密钥/路径/UUID 暴露），供降权扫描进程安全获取业务域名。
+  - 在 `pbox-cfip scan` 输出阶段自动并发执行真实 `SNI + Host` TLS/HTTP 边缘可达性复核，精准剔除触发 Cloudflare `Error 1034` / `1003` / `1000`（`Edge IP Restricted` / `Direct IP access not allowed`）或握手异常的受限边缘 IP，并在候选阶段自动适度扩容 `--top` 采样窗口以保障过滤后返回足额可用优选结果。
+- **节点 IP 替换回环自动应用桥接 (`127.0.0.1:8666`) 与定时优选配置热生效**：
+  - 在本地守护服务 `pbox-version-mock.py` 中新增仅绑定 `127.0.0.1:8666` 的回环桥接服务与 Nginx `/api/cloudflare/replace-node-ip` 鉴权令牌同步钩子（令牌缓存于内存及 `/run/pbox-loopback-auth.json` `0600`，未缓存时支持免鉴权直通或回退 `/etc/pbox-guard.conf` 登录），打通主程序 `ReplaceNodeIP` 硬编码请求的 `POST http://127.0.0.1:8666/api/proxy/apply` 至 `127.0.0.1:8383/api/proxy/apply`，替换节点 IP 后自动重新生成配置并热重启 `sing-box`（返回 `"proxy_restarted": true`）。
+  - 新增 `scheduled_scan_logs` 定时优选完成监听协程：当后台 `MultiTaskScheduler`（定时优选）自动替换节点 IP 写入数据库后，自动触发 `/api/proxy/apply` 重新生成并加载最新 `sing-box` 运行配置，解决原定时任务仅重启旧配置文件导致新优选 IP 未实际生效的问题。
+- **前端 Cloudflare 优选页面节点识别、默认不断网绕过与热重载联动 (`frontend-20261204` & `public`)**：
+  - 修复 `TunnelPage` `getProtocolCreatedNodes()` 剥离 `isManual`、`config` 与 `shareUrl` 字段的缺陷，并在 `CloudflarePage` 全部 5 处节点筛选入口（手动替换弹窗、扫描设置智能替换、桌面端与移动端定时优选任务）统一接入通用 Cloudflare L7 节点识别谓词：除 `nodeGroup === "CF"` 节点外，自动识别所有手动添加的 `WS` / `HTTPUpgrade` / `gRPC` L7 节点（严格排除订阅节点以及 `Reality`、`Hysteria/2`、`TUIC`、`WireGuard`、`ShadowTLS` 协议）。
+  - 将非 Windows 平台优选扫描与定时优选默认绕过策略更新为 `bypass_strategy: "tool"`（`stop_proxy_on_scan: false`），默认实现零断网后台优选扫描；同时在手动替换确认与零停机自动替换完成回调中补齐 `proxy_restarted` 兜底 `apply()` 与 `nodes-updated` 事件广播。
+- **核心日志 50MB 硬限额防满盘加固 (`/etc/logrotate.d/pbox-core`)**：
+  - 将 `/etc/logrotate.d/pbox-core` 升级为 `su root root`、`size 50M`、`maxsize 50M`、`rotate 2`、`compress`、`copytruncate`，并在升级与同步流程中强制重启激活每小时 `logrotate.timer` 及预清理超限核心日志，杜绝高并发或异常重试场景下 `/var/log/pbox-core.log` 膨胀占满小容量根分区。
+
 ## [v3.2.6] - 2026-12-11
 
 ### 核心修复与测速链路加固 (Latency, Streaming Speed Test & Full Web Self-Update Engine)

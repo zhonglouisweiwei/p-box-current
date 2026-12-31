@@ -1,8 +1,10 @@
 /var/log/pbox-core.log {
-    size 10M
-    rotate 3
+    su root root
+    size 50M
+    maxsize 50M
+    rotate 2
     compress
-    copytruncate
     missingok
     notifempty
+    copytruncate
 }

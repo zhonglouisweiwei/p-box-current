@@ -20,6 +20,7 @@ Responsibilities:
    official `MetaCubeX/meta-rules-dat` multi-channel fallback and binary validation.
 """
 
+import base64
 import concurrent.futures
 import datetime
 import fcntl
@@ -60,7 +61,7 @@ PBOX_BIN = "/opt/p-box/p-box"
 RULESETS_DIR = "/opt/p-box/data/singbox/rulesets"
 LEGACY_RULESET_DIR = "/opt/p-box/data/singbox/ruleset"
 PANEL_BACKEND = "http://127.0.0.1:8383"
-DEFAULT_PBOX_VERSION = "3.2.6"
+DEFAULT_PBOX_VERSION = "3.2.7"
 
 UPSTREAM_CONF = "/etc/pbox-upstream.conf"
 CORE_UPDATE_CONF = "/etc/pbox-core-update.conf"
@@ -69,6 +70,25 @@ UPGRADE_STATUS_PATH = "/run/pbox-web-upgrade.json"
 UPGRADE_LOG_PATH = "/run/pbox-web-upgrade.log"
 PERSIST_UPGRADE_LOG = "/var/log/pbox-upgrade.log"
 UPGRADE_AUTH_PATH = "/run/pbox-web-upgrade.auth"
+LOOPBACK_AUTH_PATH = "/run/pbox-loopback-auth.json"
+GUARD_CONF_PATH = "/etc/pbox-guard.conf"
+GUARD_STATE_PATH = "/run/pbox-guard.state"
+LOOPBACK_AUTH_LOCK = threading.Lock()
+LOOPBACK_AUTH_MEM = {"authorization": "", "cookie": "", "updated_at": 0.0}
+
+PUBLIC_HOSTNAME_RE = re.compile(
+    r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$"
+)
+CF_EXCLUDED_PROTOCOLS = {
+    "reality", "hysteria", "hysteria2", "hy2", "tuic", "wireguard", "wg",
+    "shadowtls", "direct", "block", "dns", "selector", "urltest", "failover", "loadbalance",
+}
+CF_L7_TRANSPORTS = {"ws", "websocket", "httpupgrade", "grpc"}
+CF_SPOOF_SNI_DENYLIST = {
+    "www.apple.com", "itunes.apple.com", "mensura.cdn-apple.com",
+    "www.microsoft.com", "www.bing.com", "www.yahoo.com",
+    "www.amazon.com", "dl.google.com", "www.google.com",
+}
 
 SAFE_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 SEMVER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
@@ -92,7 +112,7 @@ GEO_FILES_META = [
     ("GeoLite2-ASN.mmdb", "ASN Autonomous System Database", 100_000),
 ]
 
-UA = "P-BOX-Sidecar/3.2.6"
+UA = "P-BOX-Sidecar/3.2.7"
 LOCAL_NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 LOCAL_7890_PROXY = urllib.request.build_opener(
     urllib.request.ProxyHandler({"http": "http://127.0.0.1:7890", "https": "http://127.0.0.1:7890"})
@@ -306,6 +326,319 @@ def is_db_auth_disabled():
         return False
 
 
+def record_loopback_auth(headers):
+    auth = (headers.get("Authorization") or "").strip()
+    cookie = (headers.get("Cookie") or "").strip()
+    if not auth and not cookie:
+        return
+    now = time.time()
+    need_write = False
+    with LOOPBACK_AUTH_LOCK:
+        if (
+            auth != LOOPBACK_AUTH_MEM["authorization"]
+            or cookie != LOOPBACK_AUTH_MEM["cookie"]
+            or (now - LOOPBACK_AUTH_MEM["updated_at"]) > 120.0
+            or not os.path.isfile(LOOPBACK_AUTH_PATH)
+        ):
+            LOOPBACK_AUTH_MEM["authorization"] = auth
+            LOOPBACK_AUTH_MEM["cookie"] = cookie
+            LOOPBACK_AUTH_MEM["updated_at"] = now
+            need_write = True
+        snapshot = dict(LOOPBACK_AUTH_MEM)
+    if need_write:
+        try:
+            atomic_write_bytes(LOOPBACK_AUTH_PATH, json.dumps(snapshot, ensure_ascii=False).encode("utf-8"), mode=0o600)
+        except OSError:
+            pass
+
+
+def load_loopback_auth():
+    with LOOPBACK_AUTH_LOCK:
+        auth = LOOPBACK_AUTH_MEM["authorization"]
+        cookie = LOOPBACK_AUTH_MEM["cookie"]
+    if auth or cookie:
+        return auth, cookie
+    if os.path.isfile(LOOPBACK_AUTH_PATH):
+        try:
+            with open(LOOPBACK_AUTH_PATH, encoding="utf-8") as fh:
+                data = json.load(fh)
+            if isinstance(data, dict):
+                auth = str(data.get("authorization") or "").strip()
+                cookie = str(data.get("cookie") or "").strip()
+                if auth or cookie:
+                    with LOOPBACK_AUTH_LOCK:
+                        LOOPBACK_AUTH_MEM["authorization"] = auth
+                        LOOPBACK_AUTH_MEM["cookie"] = cookie
+                        LOOPBACK_AUTH_MEM["updated_at"] = float(data.get("updated_at") or time.time())
+                    return auth, cookie
+        except Exception:
+            pass
+    if os.path.isfile(GUARD_STATE_PATH):
+        try:
+            with open(GUARD_STATE_PATH, encoding="utf-8") as fh:
+                gdata = json.load(fh)
+            gtok = str((gdata or {}).get("token") or "").strip()
+            if gtok:
+                return f"Bearer {gtok}", ""
+        except Exception:
+            pass
+    return "", ""
+
+
+def login_via_guard_conf():
+    cfg = load_kv_conf(GUARD_CONF_PATH)
+    password = cfg.get("PASS", "").strip()
+    if not password or password == "REPLACE_LOCALLY":
+        return ""
+    user = cfg.get("USER", "").strip() or "admin"
+    payload = json.dumps({"username": user, "password": password}).encode("utf-8")
+    req = urllib.request.Request(
+        PANEL_BACKEND + "/api/auth/login",
+        data=payload,
+        method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with LOCAL_NO_PROXY.open(req, timeout=8) as resp:
+            if resp.status != 200:
+                return ""
+            raw = json.loads(resp.read(65536).decode("utf-8"))
+        if not isinstance(raw, dict):
+            return ""
+        tok = str(raw.get("token") or (raw.get("data") or {}).get("token") or "").strip()
+        if tok:
+            record_loopback_auth({"Authorization": f"Bearer {tok}"})
+            return tok
+    except Exception:
+        pass
+    return ""
+
+
+def forward_loopback_proxy_apply():
+    def _post_apply(auth_hdr="", cookie_hdr=""):
+        hdrs = {"Content-Type": "application/json"}
+        if auth_hdr:
+            hdrs["Authorization"] = auth_hdr
+        if cookie_hdr:
+            hdrs["Cookie"] = cookie_hdr
+        req = urllib.request.Request(
+            PANEL_BACKEND + "/api/proxy/apply",
+            data=b"{}",
+            method="POST",
+            headers=hdrs,
+        )
+        try:
+            with LOCAL_NO_PROXY.open(req, timeout=45) as resp:
+                return resp.status, resp.read(), (resp.headers.get("Content-Type") or "application/json")
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read(), (exc.headers.get("Content-Type") or "application/json")
+        except Exception as exc:
+            err_b = json.dumps({"code": 1, "message": str(exc)}, ensure_ascii=False).encode("utf-8")
+            return 502, err_b, "application/json; charset=utf-8"
+
+    auth_hdr, cookie_hdr = load_loopback_auth()
+    status, body, ctype = _post_apply(auth_hdr, cookie_hdr)
+    if status == 401:
+        if (auth_hdr or cookie_hdr) and is_db_auth_disabled():
+            status, body, ctype = _post_apply("", "")
+        if status == 401:
+            tok = login_via_guard_conf()
+            if tok:
+                status, body, ctype = _post_apply(f"Bearer {tok}", "")
+    return status, body, ctype
+
+
+def _clean_cf_hostname(val):
+    if not isinstance(val, str):
+        return ""
+    h = val.strip().lower().rstrip(".")
+    if not h or "/" in h or " " in h:
+        return ""
+    if ":" in h and not h.startswith("["):
+        h = h.split(":", 1)[0]
+    try:
+        ipaddress.ip_address(h.strip("[]"))
+        return ""
+    except ValueError:
+        pass
+    if not PUBLIC_HOSTNAME_RE.fullmatch(h):
+        return ""
+    if h.endswith((".local", ".lan", ".internal", ".arpa", ".localhost")) or h in CF_SPOOF_SNI_DENYLIST:
+        return ""
+    return h
+
+
+def _extract_node_cf_pair(ntype, server, server_port, cfg_obj, share_url=""):
+    t = str(ntype or "").strip().lower()
+    if t in CF_EXCLUDED_PROTOCOLS:
+        return None
+    cfg = cfg_obj if isinstance(cfg_obj, dict) else {}
+    tls = cfg.get("tls") if isinstance(cfg.get("tls"), dict) else {}
+    tr = cfg.get("transport") if isinstance(cfg.get("transport"), dict) else {}
+    reality_top = cfg.get("reality") if isinstance(cfg.get("reality"), dict) else {}
+    reality_tls = tls.get("reality") if isinstance(tls.get("reality"), dict) else {}
+    su = str(share_url or "").strip()
+    su_low = su.lower()
+
+    if (
+        reality_top.get("enabled")
+        or reality_tls.get("enabled")
+        or str(cfg.get("security") or "").strip().lower() == "reality"
+        or cfg.get("reality_enabled")
+        or cfg.get("reality_public_key")
+        or "security=reality" in su_low
+        or "pbk=" in su_low
+    ):
+        return None
+
+    vmess_meta = {}
+    if su_low.startswith("vmess://"):
+        b64 = su[8:].strip()
+        try:
+            pad = b64 + ("=" * ((4 - len(b64) % 4) % 4))
+            parsed_vm = json.loads(base64.urlsafe_b64decode(pad.encode("ascii")).decode("utf-8", "ignore"))
+            if isinstance(parsed_vm, dict):
+                vmess_meta = parsed_vm
+        except Exception:
+            pass
+
+    qparams = {}
+    if "://" in su and "?" in su:
+        try:
+            qparams = urllib.parse.parse_qs(urllib.parse.urlsplit(su).query)
+        except Exception:
+            qparams = {}
+
+    tr_type = str(
+        tr.get("type")
+        or cfg.get("network")
+        or cfg.get("net")
+        or vmess_meta.get("net")
+        or (qparams.get("type") or qparams.get("net") or [""])[0]
+        or ""
+    ).strip().lower()
+    if tr_type not in CF_L7_TRANSPORTS:
+        return None
+
+    tls_enabled = bool(
+        tls.get("enabled") is True
+        or str(cfg.get("security") or "").strip().lower() == "tls"
+        or str(vmess_meta.get("tls") or "").strip().lower() == "tls"
+        or str((qparams.get("security") or [""])[0]).strip().lower() == "tls"
+    )
+    if not tls_enabled:
+        return None
+
+    hdrs = tr.get("headers") if isinstance(tr.get("headers"), dict) else {}
+    raw_tr_host = tr.get("host")
+    if isinstance(raw_tr_host, list):
+        raw_tr_host = next((x for x in raw_tr_host if isinstance(x, str) and x.strip()), "")
+
+    raw_host = (
+        hdrs.get("Host")
+        or hdrs.get("host")
+        or (raw_tr_host if isinstance(raw_tr_host, str) else "")
+        or cfg.get("host")
+        or vmess_meta.get("host")
+        or (qparams.get("host") or [""])[0]
+        or ""
+    )
+    raw_sni = (
+        tls.get("server_name")
+        or cfg.get("server_name")
+        or cfg.get("sni")
+        or cfg.get("servername")
+        or vmess_meta.get("sni")
+        or (qparams.get("sni") or [""])[0]
+        or ""
+    )
+
+    host = _clean_cf_hostname(raw_host)
+    sni = _clean_cf_hostname(raw_sni)
+    srv_host = _clean_cf_hostname(server)
+    if not host and sni:
+        host = sni
+    if not sni and host:
+        sni = host
+    if not sni and not host and srv_host:
+        sni = host = srv_host
+    if not sni or not host:
+        return None
+    return (sni, host)
+
+
+def extract_cf_probe_targets(limit=3):
+    primary_order = {}
+    sb_outbounds = []
+    if os.path.isfile(SINGBOX_MAIN_CFG):
+        try:
+            with open(SINGBOX_MAIN_CFG, encoding="utf-8") as fh:
+                sb_cfg = json.load(fh)
+            if isinstance(sb_cfg, dict):
+                sb_outbounds = [ob for ob in (sb_cfg.get("outbounds") or []) if isinstance(ob, dict)]
+                for ob in sb_outbounds:
+                    if ob.get("tag") == "proxy-main" and isinstance(ob.get("outbounds"), list):
+                        for idx, tag in enumerate(ob["outbounds"]):
+                            if isinstance(tag, str) and tag not in primary_order:
+                                primary_order[tag] = idx
+        except Exception:
+            pass
+
+    candidates = []
+    if os.path.isfile(DB_PATH):
+        try:
+            conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=3)
+            try:
+                rows = conn.execute(
+                    "SELECT name, type, server, server_port, COALESCE(node_group, ''), COALESCE(config, ''), COALESCE(share_url, '') "
+                    "FROM manual_nodes WHERE enabled = 1"
+                ).fetchall()
+            finally:
+                conn.close()
+            scored_rows = []
+            for idx, row in enumerate(rows):
+                name, ntype, srv, port, ngroup, cfg_str, su = row
+                is_cf_grp = 0 if str(ngroup).strip() == "CF" else 1
+                p_rank = primary_order.get(name, 999)
+                scored_rows.append((is_cf_grp, p_rank, idx, ntype, srv, port, cfg_str, su))
+            scored_rows.sort(key=lambda x: (x[0], x[1], x[2]))
+            for _, _, _, ntype, srv, port, cfg_str, su in scored_rows:
+                cfg_obj = {}
+                if cfg_str:
+                    try:
+                        cfg_obj = json.loads(cfg_str)
+                    except Exception:
+                        cfg_obj = {}
+                pair = _extract_node_cf_pair(ntype, srv, port, cfg_obj, su)
+                if pair:
+                    candidates.append(pair)
+        except Exception:
+            pass
+
+    for ob in sb_outbounds:
+        pair = _extract_node_cf_pair(ob.get("type"), ob.get("server"), ob.get("server_port"), ob, "")
+        if pair:
+            candidates.append(pair)
+
+    targets = []
+    seen = set()
+    for sni, host in candidates:
+        if (sni, host) not in seen:
+            seen.add((sni, host))
+            targets.append({"sni": sni, "host": host})
+            if len(targets) >= limit:
+                break
+    return targets
+
+
+def is_strict_loopback_request(handler):
+    if handler.client_address[0] != "127.0.0.1":
+        return False
+    if handler.headers.get("X-Real-IP") or handler.headers.get("X-Forwarded-For"):
+        return False
+    return True
+
+
 def verify_panel_auth(headers, allow_upgrade_grace=False, cache_token=False):
     tok = extract_request_token(headers)
     req = urllib.request.Request(PANEL_BACKEND + "/api/proxy/status", method="GET")
@@ -316,6 +649,7 @@ def verify_panel_auth(headers, allow_upgrade_grace=False, cache_token=False):
     try:
         with LOCAL_NO_PROXY.open(req, timeout=4) as resp:
             if resp.status == 200:
+                record_loopback_auth(headers)
                 if cache_token and tok:
                     record_verified_auth_token(tok)
                 return True
@@ -447,7 +781,7 @@ def fetch_upstream_pbox_version(force=False, proxy_override=None, strict=False):
     ]
     candidates = build_candidate_urls(base_urls, proxy_prefix)
     openers = get_openers()
-    local_tuple = parse_semver(installed_ver) or (3, 2, 6)
+    local_tuple = parse_semver(installed_ver) or (3, 2, 7)
 
     fetched = None
     last_err = ""
@@ -1689,6 +2023,21 @@ class Handler(BaseHTTPRequestHandler):
         path = urllib.parse.unquote(parsed.path)
         qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
 
+        # 0. Internal loopback endpoints
+        if path == "/internal/cf-probe-targets":
+            if not is_strict_loopback_request(self):
+                self.send_json(403, {"error": "Loopback access only"})
+                return
+            self.send_json(200, {"targets": extract_cf_probe_targets()})
+            return
+
+        if path == "/internal/auth-sync":
+            if verify_panel_auth(self.headers, cache_token=True):
+                self.send_json(200, {"ok": True})
+            else:
+                self.send_json(401, {"error": "Unauthorized"})
+            return
+
         # 1. Internal Go loopback version endpoints
         if path.startswith("/singbox/"):
             meta = resolve_latest_singbox(force=("refresh=1" in parsed.query))
@@ -1715,6 +2064,8 @@ class Handler(BaseHTTPRequestHandler):
                 with LOCAL_NO_PROXY.open(req, timeout=8) as resp:
                     status = resp.status
                     body = json.loads(resp.read().decode("utf-8"))
+                if status == 200 and (self.headers.get("Authorization") or self.headers.get("Cookie")):
+                    verify_panel_auth(self.headers)
                 if isinstance(body, dict) and isinstance(body.get("data"), dict):
                     body["data"]["version"] = get_installed_pbox_version()
                 self.send_json(status, body)
@@ -2011,5 +2362,83 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+class LoopbackBridgeHandler(BaseHTTPRequestHandler):
+    def send_json(self, code, payload):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if not is_strict_loopback_request(self):
+            self.send_json(403, {"error": "Loopback access only"})
+            return
+        path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
+        if path == "/internal/cf-probe-targets":
+            self.send_json(200, {"targets": extract_cf_probe_targets()})
+            return
+        self.send_json(404, {"error": "Not found"})
+
+    def do_POST(self):
+        if not is_strict_loopback_request(self):
+            self.send_json(403, {"error": "Loopback access only"})
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > 0:
+            self.rfile.read(min(length, 65536))
+        path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path).rstrip("/")
+        if path == "/api/proxy/apply":
+            status, raw, ctype = forward_loopback_proxy_apply()
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+        self.send_json(404, {"error": "Not found"})
+
+    def log_message(self, fmt, *args):
+        pass
+
+
+def scheduled_scan_apply_watcher():
+    """Auto-apply sing-box config after MultiTaskScheduler updates manual_nodes."""
+    last_log_id = None
+    while True:
+        time.sleep(10.0)
+        if not os.path.isfile(DB_PATH):
+            continue
+        try:
+            conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=3)
+            try:
+                tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                if "scheduled_scan_logs" not in tables:
+                    continue
+                if last_log_id is None:
+                    row = conn.execute(
+                        "SELECT COALESCE(MAX(id), 0) FROM scheduled_scan_logs WHERE ended_at IS NOT NULL"
+                    ).fetchone()
+                    last_log_id = int(row[0] or 0) if row else 0
+                    continue
+                rows = conn.execute(
+                    "SELECT id, COALESCE(replaced_count, 0) FROM scheduled_scan_logs "
+                    "WHERE id > ? AND ended_at IS NOT NULL ORDER BY id ASC",
+                    (last_log_id,),
+                ).fetchall()
+            finally:
+                conn.close()
+            if rows:
+                last_log_id = max(int(r[0]) for r in rows)
+                if any(int(r[1] or 0) > 0 for r in rows):
+                    forward_loopback_proxy_apply()
+        except Exception:
+            pass
+
+
 if __name__ == "__main__":
+    bridge_srv = ThreadingHTTPServer(("127.0.0.1", 8666), LoopbackBridgeHandler)
+    threading.Thread(target=bridge_srv.serve_forever, daemon=True).start()
+    threading.Thread(target=scheduled_scan_apply_watcher, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", 8099), Handler).serve_forever()
