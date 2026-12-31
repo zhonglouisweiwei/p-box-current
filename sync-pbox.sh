@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # PBOX_SYNC_SCRIPT_V1
 # ==============================================================================
-# P-BOX v3.2.7 一键无损同步升级脚本 (保留全部节点/订阅/密码/分流配置)
+# P-BOX v3.2.8 一键无损同步升级脚本 (保留全部节点/订阅/密码/分流配置)
 # One-Click Non-Destructive SSH Upgrade & Synchronization Script
 # ==============================================================================
 
-# ====== [仓库配置 / Repository Config — 明日推送前仅需确认第 10 行仓库名] ======
+# ====== [仓库配置 / Repository Config] ======
 GITHUB_REPO="${PBOX_GITHUB_REPO:-zhonglouisweiwei/p-box-current}"
 GITHUB_BRANCH="${PBOX_GITHUB_BRANCH:-main}"
-TARGET_VERSION="3.2.7"
+TARGET_VERSION="3.2.8"
 # ==============================================================================
 
 set -euo pipefail
@@ -331,8 +331,12 @@ backup_if_exists "/opt/p-box/VERSION"
 backup_if_exists "/opt/p-box/start.sh"
 backup_if_exists "/usr/local/bin/pbox-sync-update"
 backup_if_exists "/opt/p-box/scripts/cleanup-firewall.sh"
+backup_if_exists "/opt/p-box/scripts/sing-box-shim.sh"
+backup_if_exists "/opt/p-box/scripts/mihomo-shim.sh"
+backup_if_exists "/opt/p-box/data/config_template.json"
 backup_if_exists "/opt/p-box/data/configs/singbox-config.json"
 backup_if_exists "/etc/nginx/sites-available/p-box"
+backup_if_exists "/etc/nginx/sites-available/pbox"
 backup_if_exists "/etc/nginx/sites-enabled/p-box"
 backup_if_exists "/etc/nginx/sites-enabled/default"
 backup_if_exists "/etc/pbox-guard.conf"
@@ -347,8 +351,8 @@ backup_if_exists "/opt/p-box/data/wireguard.json"
 backup_if_exists "/opt/p-box/data/inbound/server.db"
 backup_if_exists "/etc/wireguard"
 
-for f in /usr/local/sbin/pbox-*.py /etc/systemd/system/p-box.service /etc/systemd/system/pbox-*.service /etc/systemd/system/pbox-*.timer; do
-  [[ -e "$f" ]] && backup_if_exists "$f"
+for f in /usr/local/sbin/pbox-*.py /etc/systemd/system/p-box.service /etc/systemd/system/pbox-*.service /etc/systemd/system/pbox-*.timer /etc/sysctl.d/99-*.conf; do
+  [[ -e "$f" || -L "$f" ]] && backup_if_exists "$f"
 done
 
 # 备份当前生效的前端目录
@@ -362,7 +366,7 @@ elif [[ -d /opt/p-box/frontend-20261204 ]]; then
   backup_if_exists "/opt/p-box/frontend-20261204"
 fi
 
-# 记录 sing-box 核心原先是否为原生 ELF 还是 wrapper shim
+# 记录 sing-box 与 mihomo 核心原先是否为原生 ELF 还是 wrapper shim
 CORE_WAS_SHIM=0
 if [[ -f /opt/p-box/data/cores/sing-box ]]; then
   if head -c 2 /opt/p-box/data/cores/sing-box 2>/dev/null | grep -q '#!'; then
@@ -372,7 +376,22 @@ if [[ -f /opt/p-box/data/cores/sing-box ]]; then
     backup_if_exists "/opt/p-box/data/cores/sing-box.version"
   fi
 fi
-echo "CORE_WAS_SHIM=${CORE_WAS_SHIM}" > "${BACKUP_DIR}/meta.env"
+MIHOMO_WAS_SHIM=0
+if [[ -f /opt/p-box/data/cores/mihomo && ! -L /opt/p-box/data/cores/mihomo ]]; then
+  if head -c 2 /opt/p-box/data/cores/mihomo 2>/dev/null | grep -q '#!'; then
+    MIHOMO_WAS_SHIM=1
+    backup_if_exists "/opt/p-box/data/cores/mihomo"
+  fi
+fi
+NGINX_PBOX_ALIAS_PREEXISTED=0
+if [[ -e /etc/nginx/sites-available/pbox || -L /etc/nginx/sites-available/pbox ]]; then
+  NGINX_PBOX_ALIAS_PREEXISTED=1
+fi
+cat > "${BACKUP_DIR}/meta.env" <<EOF
+CORE_WAS_SHIM=${CORE_WAS_SHIM}
+MIHOMO_WAS_SHIM=${MIHOMO_WAS_SHIM}
+NGINX_PBOX_ALIAS_PREEXISTED=${NGINX_PBOX_ALIAS_PREEXISTED}
+EOF
 
 cat > "${BACKUP_DIR}/RESTORE.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -390,7 +409,7 @@ KEEP_DB=0
 echo "[INFO] Stopping P-Box services for rollback..."
 systemctl stop p-box.service pbox-core-gateway.service pbox-version-mock.service pbox-guard.timer pbox-core-update.timer 2>/dev/null || true
 
-# Restore sing-box binary if it was previously a raw ELF binary before shim conversion
+# Restore sing-box and mihomo binaries if they were previously raw ELF binaries before shim conversion
 if [[ -f "${SNAP_DIR}/meta.env" ]]; then
   # shellcheck disable=SC1091
   source "${SNAP_DIR}/meta.env"
@@ -401,6 +420,20 @@ if [[ -f "${SNAP_DIR}/meta.env" ]]; then
       chmod 755 /opt/p-box/data/cores/sing-box
       rm -f /opt/p-box/data/cores/sing-box-real /opt/p-box/data/cores/sing-box.version
     fi
+  fi
+  if [[ "${MIHOMO_WAS_SHIM:-0}" -eq 0 ]]; then
+    if [[ -f /opt/p-box/data/cores/mihomo-real ]] && head -c 4 /opt/p-box/data/cores/mihomo-real 2>/dev/null | grep -q $'\x7fELF'; then
+      chmod 755 /opt/p-box/data/cores/mihomo-real
+      chown root:root /opt/p-box/data/cores/mihomo-real
+      mv -f /opt/p-box/data/cores/mihomo-real /opt/p-box/data/cores/mihomo
+    fi
+  elif [[ -f /opt/p-box/data/cores/mihomo ]] && head -c 4 /opt/p-box/data/cores/mihomo 2>/dev/null | grep -q $'\x7fELF'; then
+    chmod 755 /opt/p-box/data/cores/mihomo
+    chown root:root /opt/p-box/data/cores/mihomo
+    mv -f /opt/p-box/data/cores/mihomo /opt/p-box/data/cores/mihomo-real
+  fi
+  if [[ "${NGINX_PBOX_ALIAS_PREEXISTED:-1}" -eq 0 && -L /etc/nginx/sites-available/pbox ]]; then
+    rm -f /etc/nginx/sites-available/pbox
   fi
 fi
 
@@ -415,6 +448,7 @@ if [[ "$KEEP_DB" -eq 0 && -f "${SNAP_DIR}/p-box.db" ]]; then
   chmod 644 /opt/p-box/data/db/p-box.db
 fi
 
+sysctl --system >/dev/null 2>&1 || true
 systemctl daemon-reload
 nginx -t && systemctl reload nginx || systemctl restart nginx
 systemctl restart pbox-version-mock.service 2>/dev/null || true
@@ -473,6 +507,11 @@ if [[ -f "${EXTRACT_DIR}/opt/p-box/data/cores/sing-box" ]]; then
   install_atomic "${EXTRACT_DIR}/opt/p-box/data/cores/sing-box" "/opt/p-box/scripts/sing-box-shim.sh" 755
 elif [[ -f "${EXTRACT_DIR}/opt/p-box/scripts/sing-box-shim.sh" ]]; then
   install_atomic "${EXTRACT_DIR}/opt/p-box/scripts/sing-box-shim.sh" "/opt/p-box/scripts/sing-box-shim.sh" 755
+fi
+if [[ -f "${EXTRACT_DIR}/opt/p-box/data/cores/mihomo" ]] && head -c 2 "${EXTRACT_DIR}/opt/p-box/data/cores/mihomo" 2>/dev/null | grep -q '#!'; then
+  install_atomic "${EXTRACT_DIR}/opt/p-box/data/cores/mihomo" "/opt/p-box/scripts/mihomo-shim.sh" 755
+elif [[ -f "${EXTRACT_DIR}/opt/p-box/scripts/mihomo-shim.sh" ]]; then
+  install_atomic "${EXTRACT_DIR}/opt/p-box/scripts/mihomo-shim.sh" "/opt/p-box/scripts/mihomo-shim.sh" 755
 fi
 
 if [[ -d "${EXTRACT_DIR}/opt/p-box/bin" ]]; then
@@ -539,7 +578,48 @@ if [[ -d "${EXTRACT_DIR}/etc/sysctl.d" ]]; then
   for sc in "${EXTRACT_DIR}/etc/sysctl.d/"*.conf; do
     [[ -f "$sc" ]] && install_atomic "$sc" "/etc/sysctl.d/$(basename "$sc")" 644
   done
-  sysctl --system >/dev/null 2>&1 || true
+  python3 - <<'PY'
+import glob, os, tempfile
+
+managed_keys = {
+    "net.core.rmem_max",
+    "net.core.wmem_max",
+    "net.core.rmem_default",
+    "net.core.wmem_default",
+    "net.ipv4.tcp_rmem",
+    "net.ipv4.tcp_wmem",
+    "net.ipv4.tcp_mem",
+    "net.core.netdev_max_backlog",
+}
+z_link = "/etc/sysctl.d/99-z-pbox-speed.conf"
+if os.path.islink(z_link):
+    try:
+        os.unlink(z_link)
+    except OSError:
+        pass
+for path in sorted(glob.glob("/etc/sysctl.d/99-*pbox-speed*.conf")):
+    if os.path.islink(path) or not os.path.isfile(path):
+        continue
+    with open(path, "r", encoding="utf-8") as fh:
+        lines = fh.readlines()
+    kept = []
+    changed = False
+    for line in lines:
+        s = line.strip()
+        if s and not s.startswith(("#", ";")) and "=" in s and s.split("=", 1)[0].strip() in managed_keys:
+            changed = True
+            continue
+        kept.append(line)
+    if changed:
+        fd, tmp = tempfile.mkstemp(dir="/etc/sysctl.d", prefix=".pbox-sysctl-")
+        with os.fdopen(fd, "w", encoding="utf-8") as wf:
+            wf.writelines(kept)
+            os.fchmod(wf.fileno(), 0o644)
+        os.replace(tmp, path)
+PY
+  if ! sysctl --system >/dev/null 2>&1; then
+    log_warn "sysctl --system 返回非零状态，请复核 /etc/sysctl.d/ 配置项"
+  fi
 fi
 if [[ -f "${EXTRACT_DIR}/etc/security/limits.d/99-pbox.conf" ]]; then
   install_atomic "${EXTRACT_DIR}/etc/security/limits.d/99-pbox.conf" "/etc/security/limits.d/99-pbox.conf" 644
@@ -555,6 +635,9 @@ else
 fi
 
 install_atomic "${EXTRACT_DIR}/etc/nginx/sites-available/p-box" "/etc/nginx/sites-available/p-box" 644
+if [[ -e /etc/nginx/sites-available/p-box && ! -e /etc/nginx/sites-available/pbox && ! -L /etc/nginx/sites-available/pbox ]]; then
+  ln -s p-box /etc/nginx/sites-available/pbox
+fi
 ln -sfn /etc/nginx/sites-available/p-box /etc/nginx/sites-enabled/p-box
 if [[ -e /etc/nginx/sites-enabled/default ]]; then
   rm -f /etc/nginx/sites-enabled/default
@@ -589,9 +672,48 @@ elif [[ -f "/opt/p-box/scripts/sing-box-shim.sh" ]]; then
 fi
 rm -f /opt/p-box/data/cores/sing-box-checker-*
 
-if [[ ! -f /opt/p-box/data/cores/mihomo && -f /opt/p-box/core-downloads/mihomo-linux-amd64-v3-v1.19.34.gz ]]; then
-  gzip -dc /opt/p-box/core-downloads/mihomo-linux-amd64-v3-v1.19.34.gz > /opt/p-box/data/cores/mihomo
-  chmod 755 /opt/p-box/data/cores/mihomo
+# 保护并保留现网已有的 Mihomo ELF 核心 (例如 v1.19.36)，原子迁移至 mihomo-real 后再部署 0755 shim
+if [[ -f /opt/p-box/data/cores/mihomo && ! -L /opt/p-box/data/cores/mihomo ]]; then
+  if head -c 4 /opt/p-box/data/cores/mihomo 2>/dev/null | grep -q $'\x7fELF'; then
+    chmod 755 /opt/p-box/data/cores/mihomo
+    chown root:root /opt/p-box/data/cores/mihomo
+    mv -f /opt/p-box/data/cores/mihomo /opt/p-box/data/cores/mihomo-real
+    log_ok "已保留现有 Mihomo ELF 核心至 /opt/p-box/data/cores/mihomo-real"
+  fi
+fi
+if [[ ! -f /opt/p-box/data/cores/mihomo-real ]] || ! head -c 4 /opt/p-box/data/cores/mihomo-real 2>/dev/null | grep -q $'\x7fELF'; then
+  if [[ -f "${EXTRACT_DIR}/opt/p-box/data/cores/mihomo-real" ]]; then
+    install_atomic "${EXTRACT_DIR}/opt/p-box/data/cores/mihomo-real" "/opt/p-box/data/cores/mihomo-real" 755
+  else
+    MH_GZ="$(ls -1 /opt/p-box/core-downloads/mihomo-*.gz 2>/dev/null | tail -n 1 || true)"
+    if [[ -n "$MH_GZ" && -f "$MH_GZ" ]]; then
+      MH_TMP="/opt/p-box/data/cores/.mihomo-real.tmp.$$"
+      gzip -dc "$MH_GZ" > "$MH_TMP"
+      chmod 755 "$MH_TMP"
+      chown root:root "$MH_TMP"
+      mv -f "$MH_TMP" /opt/p-box/data/cores/mihomo-real
+    fi
+  fi
+fi
+if [[ -f "${EXTRACT_DIR}/opt/p-box/data/cores/mihomo" ]] && head -c 2 "${EXTRACT_DIR}/opt/p-box/data/cores/mihomo" 2>/dev/null | grep -q '#!'; then
+  install_atomic "${EXTRACT_DIR}/opt/p-box/data/cores/mihomo" "/opt/p-box/data/cores/mihomo" 755
+elif [[ -f "/opt/p-box/scripts/mihomo-shim.sh" ]]; then
+  install_atomic "/opt/p-box/scripts/mihomo-shim.sh" "/opt/p-box/data/cores/mihomo" 755
+else
+  MH_SHIM_TMP="/opt/p-box/data/cores/.mihomo-shim.tmp.$$"
+  cat > "$MH_SHIM_TMP" <<'SHIMEOF'
+#!/bin/bash
+set -eu
+BASE="$(cd "$(dirname "$0")" && pwd)"
+if [ "$#" -eq 1 ] && [ "$1" = "version" ]; then
+  exec "$BASE/mihomo-real" -v
+else
+  exec "$BASE/mihomo-real" "$@"
+fi
+SHIMEOF
+  chmod 755 "$MH_SHIM_TMP"
+  chown root:root "$MH_SHIM_TMP"
+  mv -f "$MH_SHIM_TMP" /opt/p-box/data/cores/mihomo
 fi
 
 log_ok "v${TARGET_VERSION} 核心组件、前端与守护服务已全部原子安装到位"
@@ -601,7 +723,7 @@ log_ok "v${TARGET_VERSION} 核心组件、前端与守护服务已全部原子�
 # ==============================================================================
 log_step "[5/7] 退役 Docker/虚拟机/VPN 后台服务并执行无损配置迁移"
 
-# 5A) 停止并禁用 Docker、宿主机虚拟化 (libvirt/KVM，保留客户机工具 qemu-guest-agent / open-vm-tools!) 及 VPN 后台服务
+# 5A) 停止并禁用 Docker、宿主机虚拟化 (libvirt/KVM，保留客户机工具 qemu-guest-agent / open-vm-tools!) 及旧 IKEv2/L2TP 服务 (保留用户 WireGuard 配置!)
 for unit in docker.service docker.socket containerd.service \
             libvirtd.service libvirtd.socket libvirtd-ro.socket libvirtd-admin.socket \
             libvirtd-tcp.socket libvirtd-tls.socket libvirt-guests.service \
@@ -611,24 +733,7 @@ for unit in docker.service docker.socket containerd.service \
   systemctl disable "$unit" >/dev/null 2>&1 || true
 done
 
-while IFS= read -r wg_unit; do
-  [[ -n "$wg_unit" ]] || continue
-  systemctl stop "$wg_unit" >/dev/null 2>&1 || true
-  systemctl disable "$wg_unit" >/dev/null 2>&1 || true
-done < <(
-  systemctl list-units --all --no-legend 'wg-quick@*.service' 2>/dev/null | awk '{print $1}'
-  for cf in /etc/wireguard/*.conf; do
-    [[ -f "$cf" ]] && echo "wg-quick@$(basename "${cf%.conf}").service"
-  done
-)
-
-# 5B) 移除残留的 wg* / docker0 / virbr0 虚拟网卡并清理 VPN/Docker 防火墙规则链
-while IFS= read -r wg_if; do
-  [[ -n "$wg_if" ]] || continue
-  ip link set "$wg_if" down >/dev/null 2>&1 || true
-  ip link delete "$wg_if" >/dev/null 2>&1 || true
-done < <(ip -o link show type wireguard 2>/dev/null | awk -F': ' '{print $2}' | cut -d'@' -f1)
-
+# 5B) 移除残留的 docker0 / virbr0 虚拟网桥并清理旧 IKEv2/L2TP/Docker 防火墙规则链
 for br_if in docker0 virbr0 virbr0-nic; do
   if ip link show "$br_if" >/dev/null 2>&1; then
     ip link set "$br_if" down >/dev/null 2>&1 || true
@@ -636,7 +741,7 @@ for br_if in docker0 virbr0 virbr0-nic; do
   fi
 done
 
-for chain in IKEV2_PROXY L2TP_PROXY WG_PROXY; do
+for chain in IKEV2_PROXY L2TP_PROXY; do
   iptables -t mangle -D PREROUTING -j "$chain" 2>/dev/null || true
   iptables -t nat -D PREROUTING -j "$chain" 2>/dev/null || true
   iptables -t nat -D POSTROUTING -j "$chain" 2>/dev/null || true
@@ -648,19 +753,15 @@ for chain in IKEV2_PROXY L2TP_PROXY WG_PROXY; do
 done
 
 if command -v nft >/dev/null 2>&1; then
-  for tbl in "inet wireguard" "ip wireguard" "inet docker" "ip docker"; do
+  for tbl in "inet docker" "ip docker"; do
     nft flush table $tbl 2>/dev/null || true
     nft delete table $tbl 2>/dev/null || true
   done
 fi
 
-# 清理 /etc/wireguard/*.conf 自启配置 (原文件已在 Step 3 备份至 ${BACKUP_DIR}/files)
-rm -f /etc/wireguard/*.conf 2>/dev/null || true
-rmdir /etc/wireguard 2>/dev/null || true
-
-# 5C) 关闭 P-Box 数据目录中的 VPN 自启配置 (防止 p-box 启动时自动拉起 WireGuard / IKEv2 / L2TP)
+# 5C) 关闭 P-Box 数据目录中的旧 IKEv2 / L2TP 自启配置 (保护用户已有 WireGuard 设置不变)
 VPN_RETIRE_NOTE="$(python3 - <<'PY'
-import json, os, sqlite3
+import json, os
 
 retired_items = []
 
@@ -703,37 +804,19 @@ def disable_vpn_json(path, label):
 
 disable_vpn_json("/opt/p-box/data/ikev2/ikev2.json", "ikev2.json")
 disable_vpn_json("/opt/p-box/data/l2tp/l2tp.json", "l2tp.json")
-disable_vpn_json("/opt/p-box/data/wireguard/wireguard.json", "wireguard.json")
-disable_vpn_json("/opt/p-box/data/wireguard.json", "data/wireguard.json")
-
-inbound_db = "/opt/p-box/data/inbound/server.db"
-if os.path.isfile(inbound_db):
-    try:
-        ic = sqlite3.connect(inbound_db, timeout=10)
-        icur = ic.cursor()
-        inb_tables = {r[0] for r in icur.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if "inbound_services" in inb_tables:
-            icur.execute("UPDATE inbound_services SET enabled = 0 WHERE LOWER(protocol) = 'wireguard' AND enabled != 0")
-            if icur.rowcount > 0:
-                retired_items.append(f"inbound_wireguard({icur.rowcount})")
-        ic.commit()
-        icur.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        ic.close()
-    except Exception:
-        pass
 
 print(", ".join(retired_items) if retired_items else "clean")
 PY
 )"
 
-# 5D) 若检测到已安装的冗余 Docker / 宿主机 QEMU-libvirt / VPN 软件包，在无 apt 锁冲突时自动卸载回收空间 (绝不卸载客户机工具与基础网络组件)
+# 5D) 若检测到已安装的冗余 Docker / 宿主机 QEMU-libvirt / IKEv2-L2TP 软件包，在无 apt 锁冲突时自动卸载回收空间 (绝不卸载客户机工具与基础网络组件)
 RETIRED_CANDIDATES=(
   docker-ce docker-ce-cli docker-buildx-plugin docker-compose-plugin docker-ce-rootless-extras
   docker.io docker-cli docker-compose containerd.io containerd runc
   qemu-system qemu-system-x86 qemu-system-common qemu-system-data qemu-system-gui qemu-kvm qemu-block-extra qemu-utils
   libvirt-daemon libvirt-daemon-system libvirt-daemon-system-systemd libvirt-daemon-driver-qemu libvirt-clients virtinst
   strongswan strongswan-starter strongswan-charon strongswan-libcharon libcharon-extra-plugins charon-systemd
-  xl2tpd wireguard wireguard-tools
+  xl2tpd
 )
 INSTALLED_RETIRED=()
 if command -v dpkg-query >/dev/null 2>&1; then
@@ -880,13 +963,36 @@ if "smart_worker_config" in tables:
             cur.execute("UPDATE smart_worker_config SET enabled = 0 WHERE id = 1")
             changes.append("disabled idle SmartWorker (0 CF nodes)")
 
-# 6. 禁用任何残留的 wireguard 服务表自启标记 (绝不改动 warp_configs 及任何正常代理节点)
-for wg_tbl in sorted(t for t in tables if t.startswith("wireguard")):
-    cols = {r[1] for r in cur.execute(f"PRAGMA table_info({wg_tbl})")}
-    if "enabled" in cols:
-        cur.execute(f"UPDATE {wg_tbl} SET enabled = 0 WHERE enabled != 0")
-    if "auto_start" in cols:
-        cur.execute(f"UPDATE {wg_tbl} SET auto_start = 0 WHERE auto_start != 0")
+# 6. 安全幂等迁移 config_template.json 及 Mihomo proxy*.yaml / config.yaml 中的 testingcf.jsdelivr.net -> fastly.jsdelivr.net (完整保留自定义 URL 与用户设置)
+import glob, os, tempfile
+cdn_targets = ["/opt/p-box/data/config_template.json"]
+for pat in ("/opt/p-box/data/mihomo/proxy*.yaml", "/opt/p-box/data/configs/*.yaml"):
+    cdn_targets.extend(sorted(glob.glob(pat)))
+seen_cdn = set()
+cdn_files_updated = 0
+for cpath in cdn_targets:
+    if cpath in seen_cdn or not os.path.isfile(cpath) or os.path.islink(cpath):
+        continue
+    seen_cdn.add(cpath)
+    try:
+        st_mode = os.stat(cpath).st_mode & 0o777
+        with open(cpath, "r", encoding="utf-8") as fh:
+            raw_txt = fh.read()
+        if "testingcf.jsdelivr.net" not in raw_txt:
+            continue
+        new_txt = raw_txt.replace("testingcf.jsdelivr.net", "fastly.jsdelivr.net")
+        if cpath.endswith(".json"):
+            json.loads(new_txt)
+        fd, tmp_c = tempfile.mkstemp(dir=os.path.dirname(cpath), prefix=".pbox-cdn-")
+        with os.fdopen(fd, "w", encoding="utf-8") as wf:
+            wf.write(new_txt)
+            os.fchmod(wf.fileno(), st_mode or 0o644)
+        os.replace(tmp_c, cpath)
+        cdn_files_updated += 1
+    except Exception:
+        pass
+if cdn_files_updated > 0:
+    changes.append(f"migrated testingcf->fastly in {cdn_files_updated} template/yaml files")
 
 subs_cnt = cur.execute("SELECT COUNT(*) FROM subscriptions").fetchone()[0] if "subscriptions" in tables else 0
 mnodes_cnt = cur.execute("SELECT COUNT(*) FROM manual_nodes").fetchone()[0] if "manual_nodes" in tables else 0
@@ -941,6 +1047,7 @@ if command -v nft >/dev/null 2>&1; then
   systemctl enable --now pbox-panel-ingress.service >/dev/null 2>&1 || systemctl restart pbox-panel-ingress.service >/dev/null 2>&1 || true
 fi
 
+systemctl enable --now pbox-nic-tune.service >/dev/null 2>&1 || true
 systemctl enable pbox-version-mock.service pbox-core-gateway.service p-box.service pbox-core-update.timer pbox-auto-update.timer pbox-guard.timer logrotate.timer >/dev/null 2>&1 || true
 systemctl restart pbox-version-mock.service
 systemctl restart pbox-core-gateway.service

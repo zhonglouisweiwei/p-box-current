@@ -48,6 +48,7 @@ install -m 755 app/start.sh "$app_dir/start.sh"
 install -m 644 app/VERSION "$app_dir/VERSION"
 cp -a app/bin app/data app/scripts "$app_dir/"
 install -m 755 app/data/cores/sing-box "$app_dir/scripts/sing-box-shim.sh"
+install -m 755 app/data/cores/mihomo "$app_dir/scripts/mihomo-shim.sh"
 frontend_dir="$app_dir/frontend-20261204"
 mkdir -p -- "$frontend_dir" "$app_dir/public"
 cp -a app/frontend/. "$frontend_dir/"
@@ -66,11 +67,14 @@ publish_core_archive() {
   mv -fT -- "$temporary" "$download_dir/$name"
 }
 publish_core_archive app/data/cores/sing-box-1.12.19 sing-box-pbox-1.12.19-linux-amd64.gz
-publish_core_archive app/data/cores/mihomo mihomo-linux-amd64-v3-v1.19.34.gz
+publish_core_archive app/data/cores/mihomo-real mihomo-linux-amd64-v3-v1.19.34.gz
 chmod 755 "$app_dir"/bin/* "$app_dir"/scripts/*.sh "$app_dir"/data/scripts/*.sh
-chmod 755 "$app_dir"/data/cores/{sing-box,sing-box-1.12.19,mihomo}
+chmod 755 "$app_dir"/data/cores/{sing-box,sing-box-1.12.19,mihomo,mihomo-real}
 rm -f "$app_dir"/data/cores/sing-box-checker-*
 cp -a system/etc/. "$root/etc/"
+if [[ -e "$root/etc/nginx/sites-available/p-box" && ! -e "$root/etc/nginx/sites-available/pbox" && ! -L "$root/etc/nginx/sites-available/pbox" ]]; then
+  ln -s p-box "$root/etc/nginx/sites-available/pbox"
+fi
 mkdir -p -- "$root/usr/local/sbin" "$root/usr/local/bin"
 install -m 755 system/usr/local/sbin/pbox-*.py "$root/usr/local/sbin/"
 install -m 755 system/usr/local/bin/pbox-* "$root/usr/local/bin/"
@@ -80,6 +84,7 @@ if "$activate"; then
   nginx -t
   nft -c -f /etc/pbox-panel-ingress.nft
   systemctl daemon-reload
+  systemctl enable --now pbox-nic-tune.service || true
   systemctl enable --now pbox-panel-ingress.service
   systemctl enable --now p-box.service pbox-core-gateway.service pbox-version-mock.service nginx.service
   systemctl reload nginx.service

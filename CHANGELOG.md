@@ -1,5 +1,26 @@
 # Changelog
 
+## [v3.2.8] - 2027-01-01
+
+### 双核升级防降级加固、DNS/路由幂等优化与 1GB 旁路由内核调优 (Core Shim Hardening, Idempotent DNS/Route Translation & Safe Kernel/NIC Tuning)
+- **Mihomo 透明包装层、现网高版本核心防降级保护与规则源 CDN 迁移 (`A1`)**：
+  - 将随包 Mihomo 核心拆分为真实二进制 `app/data/cores/mihomo-real`（`0755`）与 `app/data/cores/mihomo`（`0755` 透明包装脚本：仅单参数 `version` 映射为 `exec "$BASE/mihomo-real" -v`，其余参数原样 `exec` 透传，零残留子进程），并在 `install.sh` 中对真实 ELF `mihomo-real` 生成离线归档包。
+  - 在 `pbox-self-upgrade.py`、`sync-pbox.sh` 及其自动生成的 `RESTORE.sh` 回滚快照中新增 Mihomo ELF 识别与原子迁移保护：若目标设备 `/opt/p-box/data/cores/mihomo` 为现网已升级的更高版本 ELF 二进制，升级时优先将其原子保留至 `mihomo-real`（`0755`）再安装包装脚本，仅当 `mihomo-real` 缺失时才从离线核心包补齐，彻底杜绝面板升级将 Mihomo 降回旧版。
+  - 在 `pbox-version-mock.py`（在线下载/重装）与 `pbox-core-update.py`（自动核心更新）中引入统一文件锁 `/run/pbox-core-install.lock`：强制校验 x86-64 ELF 头、`-v` 版本输出及现有 `config.yaml` 的 `-t` 配置兼容性，仅原子替换 `mihomo-real` 并维持 `mihomo` 包装脚本完好；当 `sing-box` 为活动核心时不误触发主代理重启，当 `mihomo` 为活动核心时严格验证重启后运行版本与连通性，异常时自动恢复原 `mihomo-real` 并透传真实错误。
+  - 将 `app/data/config_template.json` 全部 23 处失效的 `testingcf.jsdelivr.net` 替换为 `fastly.jsdelivr.net`，并在 `pbox-self-upgrade.py` 与 `sync-pbox.sh` 中提供对 `/opt/p-box/data/config_template.json`、`mihomo_my_rulesets` 及 `proxy*.yaml` / `config.yaml` 的幂等迁移，完整保留用户自定义规则 URL 与既有服务配置。
+- **Cloudflare 优选 HTTP `530` 过滤、定时替换持久化游标与 Nginx 预览别名 (`A3` & `A4`)**：
+  - 加固 `app/bin/pbox-cfip` L7 目标复核：启用真实目标 TLS 证书校验，将触发 HTTP `530`（Cloudflare 源站错误）的边缘 IP 与 `Error 1034/1003/1000` 受限 IP 及握手失败 IP 一并剔除，取消全失败时回退至未通过校验候选 IP 的行为，防止失效 IP 覆盖可用节点。
+  - 加固 `pbox-version-mock.py` 中的 `scheduled_scan_apply_watcher()`：在 `/run/pbox-sched-apply.json`（`0600`）中持久化连续游标与乱序完成日志集合，避免启动时 `MAX(id)` 初始化、并发扫描乱序结束或提前推进游标导致漏应用；为 `:8666` `/api/proxy/apply` 增加互斥锁与短冷却去重窗口，仅当 `forward_loopback_proxy_apply()` 确认返回 `200` 后才提交游标，且仅在 `scheduled_scan_tasks` 无启用任务且无在途/待办替换记录时切换为 `60s` 休眠。
+  - 在 `install.sh`、`pbox-self-upgrade.py` 与 `sync-pbox.sh` 中按需创建相对符号链接 `/etc/nginx/sites-available/pbox -> p-box`（仅限 `sites-available`，不在 `sites-enabled` 重复启用），修复面板 Nginx 配置预览路径读取。
+- **Sing-Box 幂等配置翻译器与无阻塞核心日志降噪 (`A2` & `B1..B5`)**：
+  - **`A2` 出站与 `1.13+` 兼容收敛**：在 `pbox-cfg-translate.py` 中仅为 `transport.type == "ws"`、`tls.enabled == true` 且未显式指定 `alpn` 的出站自动补齐 `tls.alpn = ["http/1.1"]`（不改动 `grpc`、`httpupgrade`、`h2`、`hysteria2`）；当 `proxy` 选择器包含 `proxy-main` 且未设置 `default` 时自动补齐 `default: "proxy-main"`；在非 `--legacy`（`1.13+`）模式下严格按上游白名单键集合重建 `failover -> urltest`，确保无定制键泄漏。
+  - **`B1` & `B2` 精准 YouTube QUIC 抑制与 `300ms` 嗅探兼容收敛**：语义定位首条指向 `media-proxy` 或 `geosite-youtube` 的路由规则并在其前幂等插入单条 `googlevideo.com` UDP `443` QUIC 拒绝规则，不波及国内直连、游戏、BT 与常规 UDP；将路由层嗅探收敛为 `port 53 hijack-dns -> 300ms sniff -> protocol=dns hijack-dns`（`1.12` 兼容模式保留 `tun-in` / `mixed-in` 入站 `sniff_override_destination` + `300ms` 超时以保障 Cloudflare Worker 节点域名拨号兼容，同时为 `steam-cdn-direct` 直连出站显式绑定 `dns-steam-cn` 本地网关解析器避免回退公网 DNS；`1.13+` 模式自动剥离已弃用的入站嗅探字段）。
+  - **`B3` & `B4` 引导域名净化与 DNS 规则加固**：仅针对自动生成的 `dns-local` 与 `direct` 引导域名大表执行大小写不敏感去尾点、去重，并剔除误混入的 `gstatic.com`、`www.bing.com`、`store.ubi.com`、`spring.io`、`mfa.gov.ua` 及非法方括号 IPv6 字符串；在 `dns.rules` 顶部幂等前置 RFC 9462 `resolver.arpa`（`NOERROR`）与私网反查/本地后缀（`NXDOMAIN`）预定义响应，修复错误配置的 `dns-cn-3`、在 `geosite-geolocation-!cn` 前按已启用规则集对齐 `geosite-apple@cn` / `bilibili` / `iqiyi` / `alibaba` 至 `dns-cn`，并将 `dns.cache_capacity` 提升至 `4096`。
+  - **`B5` 入站对齐与核心日志流式过滤**：将 `tun-in` MTU 对齐为物理链路一致的 `1500`，为 `dns-in` 启用 `["tcp", "udp"]` 双栈监听；在 `app/data/cores/sing-box` 包装层保持 `exec`、退出码、`0600` 权限与 `O_APPEND` 追加轮转语义，使用无缓冲行级过滤器保留全部非 `OPT` 的 `dns: ` 统计行、`WARN`/`ERROR`/`FATAL`/`panic` 及未知行，仅过滤 `INFO` 连接流水并对连续 `read tun: not pollable` 错误实施首条保留 + 每 500 条汇总限流。
+- **1GB 虚拟机安全内核参数收敛与 `vmxnet3` 动态网卡调优服务 (`C1`, `C2`, `C3`)**：
+  - 重构 `system/etc/sysctl.d/{99-p-box,99-pbox-network,99-pbox}.conf`，彻底消除三文件间的重复与覆盖冲突：保持内核自动计算的 `net.ipv4.tcp_mem` 阈值不变以保障 1GB 无 Swap 环境内存安全，设置 `tcp_rmem/tcp_wmem = 4096 131072 16777216`、`rmem_default/wmem_default = 262144`、`rmem_max/wmem_max = 16777216`、`somaxconn = 32768`、`tcp_max_syn_backlog = 8192`、`tcp_keepalive_time = 300`，并关闭 `all` / `default` 的 IPv4 `send_redirects` 与 `accept_redirects` 以消除单臂旁路由 ICMP Redirect 旁路泄漏。
+  - 新增 `system/etc/systemd/system/pbox-nic-tune.service`（`After=network-online.target`）：从 `/proc/net/route` 动态识别唯一物理默认路由网卡，强制关闭该接口的 `send_redirects` / `accept_redirects`，并在确认驱动为 `vmxnet3` 且硬件上限允许时将环形缓冲区安全提升至 `RX 2048` / `TX 1024`。
+
 ## [v3.2.7] - 2026-12-31
 
 ### Cloudflare 优选 IP 全链路直连绕过、受限节点过滤与无感热重载 (Cloudflare Preferred-IP End-to-End Integration & Disk Guard)

@@ -48,9 +48,25 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 CORES_DIR = "/opt/p-box/data/cores"
 CORE_DOWNLOADS_DIR = "/opt/p-box/core-downloads"
 SHIM_BACKUP_PATH = "/opt/p-box/scripts/sing-box-shim.sh"
+MIHOMO_SHIM_BACKUP_PATH = "/opt/p-box/scripts/mihomo-shim.sh"
 SINGBOX_MAIN_CFG = "/opt/p-box/data/configs/singbox-config.json"
+MIHOMO_MAIN_CFG = "/opt/p-box/data/configs/config.yaml"
 CFG_TRANSLATOR = "/usr/local/sbin/pbox-cfg-translate.py"
 SELF_UPGRADE_BIN = "/usr/local/sbin/pbox-self-upgrade.py"
+CORE_INSTALL_LOCK_PATH = "/run/pbox-core-install.lock"
+SCHED_APPLY_STATE_PATH = "/run/pbox-sched-apply.json"
+APPLY_DEDUP_COOLDOWN_SEC = 4.0
+
+MIHOMO_SHIM_BYTES = (
+    b"#!/bin/bash\n"
+    b"set -eu\n"
+    b'BASE="$(cd "$(dirname "$0")" && pwd)"\n'
+    b'if [ "$#" -eq 1 ] && [ "$1" = "version" ]; then\n'
+    b'  exec "$BASE/mihomo-real" -v\n'
+    b"else\n"
+    b'  exec "$BASE/mihomo-real" "$@"\n'
+    b"fi\n"
+)
 
 DATA_DIR = "/opt/p-box/data"
 MIHOMO_RULESET_DIR = "/opt/p-box/data/ruleset"
@@ -61,7 +77,7 @@ PBOX_BIN = "/opt/p-box/p-box"
 RULESETS_DIR = "/opt/p-box/data/singbox/rulesets"
 LEGACY_RULESET_DIR = "/opt/p-box/data/singbox/ruleset"
 PANEL_BACKEND = "http://127.0.0.1:8383"
-DEFAULT_PBOX_VERSION = "3.2.7"
+DEFAULT_PBOX_VERSION = "3.2.8"
 
 UPSTREAM_CONF = "/etc/pbox-upstream.conf"
 CORE_UPDATE_CONF = "/etc/pbox-core-update.conf"
@@ -112,7 +128,7 @@ GEO_FILES_META = [
     ("GeoLite2-ASN.mmdb", "ASN Autonomous System Database", 100_000),
 ]
 
-UA = "P-BOX-Sidecar/3.2.7"
+UA = "P-BOX-Sidecar/3.2.8"
 LOCAL_NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 LOCAL_7890_PROXY = urllib.request.build_opener(
     urllib.request.ProxyHandler({"http": "http://127.0.0.1:7890", "https": "http://127.0.0.1:7890"})
@@ -124,6 +140,15 @@ LAUNCH_LOCK = threading.Lock()
 CORE_META_LOCK = threading.Lock()
 CORE_TASK_LOCK = threading.Lock()
 MIHOMO_RS_LOCK = threading.Lock()
+PROXY_APPLY_LOCK = threading.Lock()
+PROXY_APPLY_MEM = {
+    "last_ok_start": 0.0,
+    "last_ok_end": 0.0,
+    "last_db_marker": None,
+    "last_status": 0,
+    "last_body": b"{}",
+    "last_ctype": "application/json",
+}
 
 UPSTREAM_CACHE = {"expires": 0.0, "payload": None, "repo": "", "proxy": ""}
 CORE_META_CACHE = {
@@ -255,6 +280,8 @@ def atomic_write_bytes(dest_path, payload, mode=0o644):
         with os.fdopen(fd, "wb") as fh:
             fh.write(payload)
             os.fchmod(fh.fileno(), mode)
+            if os.geteuid() == 0:
+                os.fchown(fh.fileno(), 0, 0)
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp_path, dest_path)
@@ -414,6 +441,35 @@ def login_via_guard_conf():
     return ""
 
 
+def _read_db_apply_marker():
+    if not os.path.isfile(DB_PATH):
+        return None
+    try:
+        conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=2)
+        try:
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            node_mark = ""
+            if "manual_nodes" in tables:
+                row = conn.execute(
+                    "SELECT COUNT(*), COALESCE(MAX(updated_at), ''), COALESCE(GROUP_CONCAT(server, ','), '') "
+                    "FROM manual_nodes WHERE enabled = 1"
+                ).fetchone()
+                if row:
+                    node_mark = f"{row[0]}:{row[1]}:{hashlib.sha1(str(row[2]).encode('utf-8')).hexdigest()[:12]}"
+            sched_mark = 0
+            if "scheduled_scan_logs" in tables:
+                srow = conn.execute(
+                    "SELECT COALESCE(MAX(id), 0) FROM scheduled_scan_logs WHERE ended_at IS NOT NULL AND COALESCE(replaced_count, 0) > 0"
+                ).fetchone()
+                if srow:
+                    sched_mark = int(srow[0] or 0)
+            return (node_mark, sched_mark)
+        finally:
+            conn.close()
+    except Exception:
+        return None
+
+
 def forward_loopback_proxy_apply():
     def _post_apply(auth_hdr="", cookie_hdr=""):
         hdrs = {"Content-Type": "application/json"}
@@ -436,16 +492,36 @@ def forward_loopback_proxy_apply():
             err_b = json.dumps({"code": 1, "message": str(exc)}, ensure_ascii=False).encode("utf-8")
             return 502, err_b, "application/json; charset=utf-8"
 
-    auth_hdr, cookie_hdr = load_loopback_auth()
-    status, body, ctype = _post_apply(auth_hdr, cookie_hdr)
-    if status == 401:
-        if (auth_hdr or cookie_hdr) and is_db_auth_disabled():
-            status, body, ctype = _post_apply("", "")
+    with PROXY_APPLY_LOCK:
+        now_mono = time.monotonic()
+        cur_marker = _read_db_apply_marker()
+        if (
+            PROXY_APPLY_MEM["last_status"] == 200
+            and (now_mono - PROXY_APPLY_MEM["last_ok_end"]) < APPLY_DEDUP_COOLDOWN_SEC
+            and cur_marker is not None
+            and cur_marker == PROXY_APPLY_MEM["last_db_marker"]
+        ):
+            return PROXY_APPLY_MEM["last_status"], PROXY_APPLY_MEM["last_body"], PROXY_APPLY_MEM["last_ctype"]
+
+        t_start = time.monotonic()
+        marker_before = cur_marker
+        auth_hdr, cookie_hdr = load_loopback_auth()
+        status, body, ctype = _post_apply(auth_hdr, cookie_hdr)
         if status == 401:
-            tok = login_via_guard_conf()
-            if tok:
-                status, body, ctype = _post_apply(f"Bearer {tok}", "")
-    return status, body, ctype
+            if (auth_hdr or cookie_hdr) and is_db_auth_disabled():
+                status, body, ctype = _post_apply("", "")
+            if status == 401:
+                tok = login_via_guard_conf()
+                if tok:
+                    status, body, ctype = _post_apply(f"Bearer {tok}", "")
+        if status == 200:
+            PROXY_APPLY_MEM["last_ok_start"] = t_start
+            PROXY_APPLY_MEM["last_ok_end"] = time.monotonic()
+            PROXY_APPLY_MEM["last_db_marker"] = _read_db_apply_marker() or marker_before
+            PROXY_APPLY_MEM["last_status"] = status
+            PROXY_APPLY_MEM["last_body"] = body
+            PROXY_APPLY_MEM["last_ctype"] = ctype
+        return status, body, ctype
 
 
 def _clean_cf_hostname(val):
@@ -564,7 +640,8 @@ def _extract_node_cf_pair(ntype, server, server_port, cfg_obj, share_url=""):
         sni = host = srv_host
     if not sni or not host:
         return None
-    return (sni, host)
+    insecure = bool(tls.get("insecure") is True or cfg.get("insecure") is True or cfg.get("skip_cert_verify") is True)
+    return (sni, host, insecure)
 
 
 def extract_cf_probe_targets(limit=3):
@@ -622,10 +699,13 @@ def extract_cf_probe_targets(limit=3):
 
     targets = []
     seen = set()
-    for sni, host in candidates:
+    for sni, host, insecure in candidates:
         if (sni, host) not in seen:
             seen.add((sni, host))
-            targets.append({"sni": sni, "host": host})
+            item = {"sni": sni, "host": host}
+            if insecure:
+                item["insecure"] = True
+            targets.append(item)
             if len(targets) >= limit:
                 break
     return targets
@@ -781,7 +861,7 @@ def fetch_upstream_pbox_version(force=False, proxy_override=None, strict=False):
     ]
     candidates = build_candidate_urls(base_urls, proxy_prefix)
     openers = get_openers()
-    local_tuple = parse_semver(installed_ver) or (3, 2, 7)
+    local_tuple = parse_semver(installed_ver) or (3, 2, 8)
 
     fetched = None
     last_err = ""
@@ -1298,33 +1378,142 @@ def download_stream_with_fallback(url, dest_path, proxy_prefix, core_id, expecte
     raise RuntimeError("; ".join(errors[:3]) or "核心下载失败")
 
 
-def maybe_restart_active_proxy(core_id, auth_headers):
-    req = urllib.request.Request(PANEL_BACKEND + "/api/proxy/status", method="GET")
-    for hdr in ("Authorization", "Cookie"):
-        if auth_headers.get(hdr):
-            req.add_header(hdr, auth_headers[hdr])
+def is_elf_x86_64(path):
+    if not os.path.isfile(path):
+        return False
     try:
-        with LOCAL_NO_PROXY.open(req, timeout=5) as resp:
-            st = (json.loads(resp.read().decode("utf-8")).get("data")) or {}
-        if st.get("running") and str(st.get("coreType") or "").lower() == core_id:
-            set_core_progress(core_id, "restarting", 92, f"正在平滑重启 {core_id} 代理核心...")
-            rreq = urllib.request.Request(
-                PANEL_BACKEND + "/api/proxy/restart",
-                data=b"{}",
-                method="POST",
-                headers={"Content-Type": "application/json"},
-            )
-            for hdr in ("Authorization", "Cookie"):
-                if auth_headers.get(hdr):
-                    rreq.add_header(hdr, auth_headers[hdr])
-            with LOCAL_NO_PROXY.open(rreq, timeout=60) as rresp:
-                rresp.read()
+        with open(path, "rb") as fh:
+            hdr = fh.read(20)
+        return len(hdr) >= 20 and hdr[:4] == b"\x7fELF" and hdr[4] == 2 and int.from_bytes(hdr[18:20], "little") == 0x3E
+    except OSError:
+        return False
+
+
+def load_mihomo_shim_bytes():
+    for cand in (os.path.join(CORES_DIR, "mihomo"), MIHOMO_SHIM_BACKUP_PATH):
+        if os.path.isfile(cand):
+            try:
+                with open(cand, "rb") as fh:
+                    raw = fh.read()
+                if raw[:2] == b"#!" and b"mihomo-real" in raw:
+                    return raw
+            except OSError:
+                pass
+    return MIHOMO_SHIM_BYTES
+
+
+def acquire_core_install_lock():
+    os.makedirs(os.path.dirname(CORE_INSTALL_LOCK_PATH), exist_ok=True)
+    fd = os.open(CORE_INSTALL_LOCK_PATH, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        return fd
     except Exception:
-        pass
+        os.close(fd)
+        raise
+
+
+def release_core_install_lock(fd):
+    if fd is None:
+        return
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
+def _panel_request_with_auth(path, method="GET", body_bytes=None, auth_headers=None, timeout=10):
+    def _do(hdr_auth="", hdr_cookie=""):
+        req = urllib.request.Request(PANEL_BACKEND + path, data=body_bytes, method=method)
+        if body_bytes is not None:
+            req.add_header("Content-Type", "application/json")
+        if hdr_auth:
+            req.add_header("Authorization", hdr_auth)
+        if hdr_cookie:
+            req.add_header("Cookie", hdr_cookie)
+        with LOCAL_NO_PROXY.open(req, timeout=timeout) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+
+    ah = (auth_headers or {}).get("Authorization") or ""
+    ck = (auth_headers or {}).get("Cookie") or ""
+    if not ah and not ck:
+        ah, ck = load_loopback_auth()
+    try:
+        return _do(ah, ck)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 401:
+            if (ah or ck) and is_db_auth_disabled():
+                return _do("", "")
+            tok = login_via_guard_conf()
+            if tok:
+                return _do(f"Bearer {tok}", "")
+        raise
+
+
+def query_proxy_runtime_status(auth_headers):
+    _, payload = _panel_request_with_auth("/api/proxy/status", method="GET", auth_headers=auth_headers, timeout=6)
+    data = (payload or {}).get("data")
+    if not isinstance(data, dict) or not isinstance(data.get("running"), bool):
+        raise RuntimeError("无法获取代理运行状态 (/api/proxy/status)")
+    return data
+
+
+def verify_running_core_after_restart(core_id, expected_ver, auth_headers):
+    set_core_progress(core_id, "restarting", 92, f"正在平滑重启并验证 {core_id} 代理核心...")
+    _, rbody = _panel_request_with_auth(
+        "/api/proxy/restart", method="POST", body_bytes=b"{}", auth_headers=auth_headers, timeout=90
+    )
+    if isinstance(rbody, dict) and rbody.get("code") not in (None, 0) and rbody.get("success") is False:
+        raise RuntimeError(f"重启 {core_id} 返回错误: {rbody.get('message') or rbody.get('error') or rbody}")
+
+    deadline = time.monotonic() + 24.0
+    running_ok = False
+    while time.monotonic() < deadline:
+        time.sleep(1.5)
+        st = query_proxy_runtime_status(auth_headers)
+        if st.get("running") and str(st.get("coreType") or "").lower() == core_id:
+            running_ok = True
+            break
+    if not running_ok:
+        raise RuntimeError(f"{core_id} 重启后未进入运行状态")
+
+    ver_ok = False
+    for _ in range(6):
+        try:
+            req = urllib.request.Request("http://127.0.0.1:9090/version", method="GET")
+            with LOCAL_NO_PROXY.open(req, timeout=4) as resp:
+                vdata = json.loads(resp.read(16384).decode("utf-8"))
+            reported = str((vdata or {}).get("version") or "").split()[-1].lstrip("v")
+            if reported == expected_ver:
+                ver_ok = True
+                break
+        except Exception:
+            pass
+        time.sleep(1.0)
+    if expected_ver and not ver_ok:
+        raise RuntimeError(f"{core_id} 运行版本校验未通过 (期望 {expected_ver})")
+
+    if local_proxy_alive():
+        probe_ok = False
+        for _ in range(3):
+            try:
+                req = urllib.request.Request(
+                    "https://www.cloudflare.com/cdn-cgi/trace",
+                    headers={"User-Agent": UA},
+                )
+                with LOCAL_7890_PROXY.open(req, timeout=12) as resp:
+                    if resp.status == 200:
+                        probe_ok = True
+                        break
+            except Exception:
+                time.sleep(2.0)
+        if not probe_ok:
+            raise RuntimeError(f"{core_id} 重启后代理连通性自检未通过")
 
 
 def perform_core_install_worker(core_id, auth_headers, force_reinstall=False):
     workdir = tempfile.mkdtemp(prefix=f"pbox-core-{core_id}-")
+    lock_fd = None
     try:
         proxy_prefix = get_effective_update_proxy()
         set_core_progress(core_id, "downloading", 5, f"正在获取 {core_id} 核心版本与下载源...")
@@ -1359,30 +1548,84 @@ def perform_core_install_worker(core_id, auth_headers, force_reinstall=False):
                 raise RuntimeError("未找到可用的 Mihomo 核心下载源")
 
             set_core_progress("mihomo", "extracting", 72, "正在解压并校验 Mihomo 可执行文件...")
-            bin_candidate = os.path.join(workdir, "mihomo")
+            bin_candidate = os.path.join(workdir, "mihomo-cand")
             with gzip.open(archive_path, "rb") as gz_in, open(bin_candidate, "wb") as bin_out:
                 shutil.copyfileobj(gz_in, bin_out)
             os.chmod(bin_candidate, 0o755)
-            with open(bin_candidate, "rb") as fh:
-                if fh.read(4) != b"\x7fELF":
-                    raise RuntimeError("解压后的 Mihomo 不是有效的 ELF 二进制")
+            if not is_elf_x86_64(bin_candidate):
+                raise RuntimeError("解压后的 Mihomo 不是有效的 Linux x86_64 ELF 二进制")
 
             probe = subprocess.run([bin_candidate, "-v"], capture_output=True, text=True, timeout=15)
             m = re.search(r"Mihomo Meta v?(\S+)", probe.stdout + probe.stderr)
             got_ver = m.group(1).lstrip("v") if m else ""
             if probe.returncode != 0 or not got_ver:
                 raise RuntimeError("Mihomo 核心运行自检 (-v) 未通过")
+            if downloaded_remote and meta.get("latest") and got_ver != meta["latest"]:
+                raise RuntimeError(f"Mihomo 版本校验不一致 (期望 {meta['latest']}，实际 {got_ver})")
 
-            set_core_progress("mihomo", "verifying", 85, f"正在原子安装 Mihomo v{got_ver}...")
-            with open(bin_candidate, "rb") as rf:
-                atomic_write_bytes(os.path.join(CORES_DIR, "mihomo"), rf.read(), mode=0o755)
+            if os.path.isfile(MIHOMO_MAIN_CFG) and os.path.getsize(MIHOMO_MAIN_CFG) > 0:
+                chk = subprocess.run(
+                    [bin_candidate, "-d", DATA_DIR, "-f", MIHOMO_MAIN_CFG, "-t"],
+                    capture_output=True,
+                    text=True,
+                    timeout=45,
+                )
+                if chk.returncode != 0:
+                    raise RuntimeError(f"Mihomo 配置兼容性检查 (-t) 未通过: {(chk.stderr or chk.stdout).strip()[:180]}")
+
+            lock_fd = acquire_core_install_lock()
+            st = query_proxy_runtime_status(auth_headers)
+            is_active_mihomo = bool(st.get("running") and str(st.get("coreType") or "").lower() == "mihomo")
+
+            set_core_progress("mihomo", "verifying", 85, f"正在原子安装 Mihomo v{got_ver} (保护透明包装层)...")
+            shim_path = os.path.join(CORES_DIR, "mihomo")
+            real_path = os.path.join(CORES_DIR, "mihomo-real")
+            shim_bytes = load_mihomo_shim_bytes()
+
+            if os.path.isfile(shim_path) and not os.path.islink(shim_path) and is_elf_x86_64(shim_path):
+                os.chmod(shim_path, 0o755)
+                if os.geteuid() == 0:
+                    os.chown(shim_path, 0, 0)
+                os.replace(shim_path, real_path)
+
+            prev_real_backup = os.path.join(workdir, "mihomo-real.prev")
+            has_prev_real = False
+            if os.path.isfile(real_path) and is_elf_x86_64(real_path):
+                shutil.copy2(real_path, prev_real_backup)
+                has_prev_real = True
+
+            try:
+                with open(bin_candidate, "rb") as rf:
+                    atomic_write_bytes(real_path, rf.read(), mode=0o755)
+                atomic_write_bytes(shim_path, shim_bytes, mode=0o755)
+                atomic_write_bytes(MIHOMO_SHIM_BACKUP_PATH, shim_bytes, mode=0o755)
+
+                if is_active_mihomo:
+                    verify_running_core_after_restart("mihomo", got_ver, auth_headers)
+            except Exception as apply_exc:
+                if has_prev_real and os.path.isfile(prev_real_backup):
+                    with open(prev_real_backup, "rb") as rf:
+                        atomic_write_bytes(real_path, rf.read(), mode=0o755)
+                    atomic_write_bytes(shim_path, shim_bytes, mode=0o755)
+                    if is_active_mihomo:
+                        try:
+                            _panel_request_with_auth(
+                                "/api/proxy/restart",
+                                method="POST",
+                                body_bytes=b"{}",
+                                auth_headers=auth_headers,
+                                timeout=60,
+                            )
+                        except Exception:
+                            pass
+                raise RuntimeError(f"Mihomo 核心切换失败并已回滚至原核心: {apply_exc}") from apply_exc
+
             if downloaded_remote and meta.get("asset_name"):
                 with open(archive_path, "rb") as rf:
                     atomic_write_bytes(os.path.join(CORE_DOWNLOADS_DIR, meta["asset_name"]), rf.read(), mode=0o644)
 
-            maybe_restart_active_proxy("mihomo", auth_headers)
             resolve_latest_mihomo(force=True)
-            set_core_progress("mihomo", "completed", 100, f"Mihomo v{got_ver} 安装校验完成")
+            set_core_progress("mihomo", "completed", 100, f"Mihomo v{got_ver} 安装校验完成 (透明包装层完好)")
             return
 
         # core_id == "singbox" — STRICT SHIM PROTECTION!
@@ -1434,9 +1677,8 @@ def perform_core_install_worker(core_id, auth_headers, force_reinstall=False):
             with gzip.open(archive_path, "rb") as gz_in, open(bin_candidate, "wb") as bin_out:
                 shutil.copyfileobj(gz_in, bin_out)
         os.chmod(bin_candidate, 0o755)
-        with open(bin_candidate, "rb") as fh:
-            if fh.read(4) != b"\x7fELF":
-                raise RuntimeError("解压后的 Sing-Box 不是有效的 ELF 二进制")
+        if not is_elf_x86_64(bin_candidate):
+            raise RuntimeError("解压后的 Sing-Box 不是有效的 Linux x86_64 ELF 二进制")
 
         probe = subprocess.run([bin_candidate, "version"], capture_output=True, text=True, timeout=15)
         m = re.search(r"sing-box version (\S+)", probe.stdout + probe.stderr)
@@ -1462,6 +1704,10 @@ def perform_core_install_worker(core_id, auth_headers, force_reinstall=False):
             if chk.returncode != 0:
                 raise RuntimeError(f"Sing-Box 配置兼容性检查未通过: {(chk.stderr or chk.stdout).strip()[:180]}")
 
+        lock_fd = acquire_core_install_lock()
+        st = query_proxy_runtime_status(auth_headers)
+        is_active_sb = bool(st.get("running") and str(st.get("coreType") or "").lower() == "singbox")
+
         set_core_progress("singbox", "verifying", 86, f"正在安全更新 Sing-Box v{got_ver} (保留透明包装层)...")
         shim_path = os.path.join(CORES_DIR, "sing-box")
         # Ensure we NEVER lose the bash wrapper shim!
@@ -1479,28 +1725,51 @@ def perform_core_install_worker(core_id, auth_headers, force_reinstall=False):
         if shim_bytes is None:
             raise RuntimeError("未找到 Sing-Box 透明包装脚本 (sing-box-shim.sh)，为保护网关统计已拒绝直接覆盖")
 
+        ptr_path = os.path.join(CORES_DIR, "sing-box-real")
+        ver_path = os.path.join(CORES_DIR, "sing-box.version")
+        prev_ptr = open(ptr_path, "rb").read() if os.path.isfile(ptr_path) else None
+        prev_ver = open(ver_path, "rb").read() if os.path.isfile(ver_path) else None
+
         real_name = f"sing-box-{got_ver}"
         real_target = os.path.join(CORES_DIR, real_name)
-        with open(bin_candidate, "rb") as rf:
-            atomic_write_bytes(real_target, rf.read(), mode=0o755)
-        atomic_write_bytes(os.path.join(CORES_DIR, "sing-box-real"), (real_name + "\n").encode("ascii"), mode=0o644)
-        atomic_write_bytes(os.path.join(CORES_DIR, "sing-box.version"), (got_ver + "\n").encode("ascii"), mode=0o644)
-        atomic_write_bytes(shim_path, shim_bytes, mode=0o755)
-        for checker in glob.glob(os.path.join(CORES_DIR, "sing-box-checker-*")):
-            try:
-                os.unlink(checker)
-            except OSError:
-                pass
+        try:
+            with open(bin_candidate, "rb") as rf:
+                atomic_write_bytes(real_target, rf.read(), mode=0o755)
+            atomic_write_bytes(ptr_path, (real_name + "\n").encode("ascii"), mode=0o644)
+            atomic_write_bytes(ver_path, (got_ver + "\n").encode("ascii"), mode=0o644)
+            atomic_write_bytes(shim_path, shim_bytes, mode=0o755)
+            for checker in glob.glob(os.path.join(CORES_DIR, "sing-box-checker-*")):
+                try:
+                    os.unlink(checker)
+                except OSError:
+                    pass
+            if is_active_sb:
+                verify_running_core_after_restart("singbox", got_ver, auth_headers)
+        except Exception as sb_exc:
+            if prev_ptr is not None:
+                atomic_write_bytes(ptr_path, prev_ptr, mode=0o644)
+            if prev_ver is not None:
+                atomic_write_bytes(ver_path, prev_ver, mode=0o644)
+            atomic_write_bytes(shim_path, shim_bytes, mode=0o755)
+            if is_active_sb and prev_ptr is not None:
+                try:
+                    _panel_request_with_auth(
+                        "/api/proxy/restart", method="POST", body_bytes=b"{}", auth_headers=auth_headers, timeout=60
+                    )
+                except Exception:
+                    pass
+            raise RuntimeError(f"Sing-Box 核心切换失败并已回滚至原核心: {sb_exc}") from sb_exc
+
         if downloaded_remote and asset_name.endswith(".gz"):
             with open(archive_path, "rb") as rf:
                 atomic_write_bytes(os.path.join(CORE_DOWNLOADS_DIR, asset_name), rf.read(), mode=0o644)
 
-        maybe_restart_active_proxy("singbox", auth_headers)
         resolve_latest_singbox(force=True)
         set_core_progress("singbox", "completed", 100, f"Sing-Box v{got_ver} 安全安装完成 (透明包装层完好)")
     except Exception as exc:
         set_core_progress(core_id, "failed", 0, "核心安装失败", error=str(exc))
     finally:
+        release_core_install_lock(lock_fd)
         with CORE_TASK_LOCK:
             CORE_RUNNING[core_id] = False
         shutil.rmtree(workdir, ignore_errors=True)
@@ -2403,38 +2672,167 @@ class LoopbackBridgeHandler(BaseHTTPRequestHandler):
         pass
 
 
+def _load_sched_apply_cursor():
+    if not os.path.isfile(SCHED_APPLY_STATE_PATH):
+        return None
+    try:
+        with open(SCHED_APPLY_STATE_PATH, encoding="utf-8") as fh:
+            data = json.load(fh)
+        if not isinstance(data, dict) or "last_log_id" not in data:
+            return None
+        last_id = max(0, int(data.get("last_log_id") or 0))
+        applied = sorted({int(x) for x in (data.get("applied_ids") or []) if int(x) > last_id})
+        return {"last_log_id": last_id, "applied_ids": applied}
+    except Exception:
+        return None
+
+
+def _save_sched_apply_cursor(last_log_id, applied_ids):
+    clean_applied = sorted({int(x) for x in applied_ids if int(x) > last_log_id})[-128:]
+    payload = {
+        "last_log_id": int(last_log_id),
+        "applied_ids": clean_applied,
+        "updated_at": time.time(),
+    }
+    try:
+        atomic_write_bytes(
+            SCHED_APPLY_STATE_PATH,
+            json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            mode=0o600,
+        )
+    except OSError:
+        pass
+    return {"last_log_id": int(last_log_id), "applied_ids": clean_applied}
+
+
+def _advance_contiguous_cursor(last_log_id, applied_set, min_inflight, candidate_ids):
+    ceiling = (min_inflight - 1) if min_inflight is not None else None
+    new_last = last_log_id
+    for cid in sorted(candidate_ids):
+        if cid <= new_last:
+            continue
+        if ceiling is not None and cid > ceiling:
+            break
+        if cid in applied_set:
+            new_last = cid
+    pruned = {x for x in applied_set if x > new_last}
+    return new_last, pruned
+
+
+def _is_apply_response_ok(status, raw_body):
+    if status != 200:
+        return False
+    if not raw_body:
+        return True
+    try:
+        parsed = json.loads(raw_body.decode("utf-8"))
+        if isinstance(parsed, dict):
+            if parsed.get("success") is False:
+                return False
+            if "code" in parsed and parsed["code"] not in (0, 200, None):
+                return False
+    except Exception:
+        pass
+    return True
+
+
 def scheduled_scan_apply_watcher():
     """Auto-apply sing-box config after MultiTaskScheduler updates manual_nodes."""
-    last_log_id = None
+    state = _load_sched_apply_cursor()
+    sleep_sec = 10.0
     while True:
-        time.sleep(10.0)
+        time.sleep(sleep_sec)
         if not os.path.isfile(DB_PATH):
+            sleep_sec = 10.0
             continue
         try:
             conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=3)
             try:
                 tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                enabled_tasks = 0
+                if "scheduled_scan_tasks" in tables:
+                    trow = conn.execute(
+                        "SELECT COUNT(*) FROM scheduled_scan_tasks WHERE COALESCE(enabled, 0) != 0"
+                    ).fetchone()
+                    enabled_tasks = int(trow[0] or 0) if trow else 0
+
                 if "scheduled_scan_logs" not in tables:
+                    sleep_sec = 60.0 if enabled_tasks == 0 else 10.0
                     continue
-                if last_log_id is None:
-                    row = conn.execute(
+
+                if_row = conn.execute(
+                    "SELECT MIN(id), COUNT(*) FROM scheduled_scan_logs WHERE ended_at IS NULL"
+                ).fetchone()
+                min_inflight = int(if_row[0]) if (if_row and if_row[0] is not None) else None
+                inflight_cnt = int(if_row[1] or 0) if if_row else 0
+
+                if state is None:
+                    done_row = conn.execute(
                         "SELECT COALESCE(MAX(id), 0) FROM scheduled_scan_logs WHERE ended_at IS NOT NULL"
                     ).fetchone()
-                    last_log_id = int(row[0] or 0) if row else 0
+                    max_done = int(done_row[0] or 0) if done_row else 0
+                    if min_inflight is not None:
+                        base_id = max(0, min_inflight - 1)
+                        pre_done = [
+                            int(r[0])
+                            for r in conn.execute(
+                                "SELECT id FROM scheduled_scan_logs WHERE id > ? AND ended_at IS NOT NULL ORDER BY id ASC",
+                                (base_id,),
+                            ).fetchall()
+                        ]
+                        state = _save_sched_apply_cursor(base_id, pre_done)
+                    else:
+                        state = _save_sched_apply_cursor(max_done, [])
+                    sleep_sec = 60.0 if (enabled_tasks == 0 and inflight_cnt == 0) else 10.0
                     continue
+
                 rows = conn.execute(
                     "SELECT id, COALESCE(replaced_count, 0) FROM scheduled_scan_logs "
                     "WHERE id > ? AND ended_at IS NOT NULL ORDER BY id ASC",
-                    (last_log_id,),
+                    (state["last_log_id"],),
                 ).fetchall()
             finally:
                 conn.close()
-            if rows:
-                last_log_id = max(int(r[0]) for r in rows)
-                if any(int(r[1] or 0) > 0 for r in rows):
-                    forward_loopback_proxy_apply()
+
+            applied_set = set(state["applied_ids"])
+            all_done_ids = [int(r[0]) for r in rows]
+            unprocessed = [(int(r[0]), int(r[1] or 0)) for r in rows if int(r[0]) not in applied_set]
+            pending_replacements = [rid for rid, rep in unprocessed if rep > 0]
+
+            if pending_replacements:
+                status, raw_body, _ = forward_loopback_proxy_apply()
+                if _is_apply_response_ok(status, raw_body):
+                    for rid, _ in unprocessed:
+                        applied_set.add(rid)
+                    new_last, applied_set = _advance_contiguous_cursor(
+                        state["last_log_id"], applied_set, min_inflight, all_done_ids
+                    )
+                    state = _save_sched_apply_cursor(new_last, applied_set)
+                    pending_replacements = []
+                else:
+                    # Keep cursor unadvanced so pending replacement retries on next 10s wakeup
+                    sleep_sec = 10.0
+                    continue
+            elif unprocessed:
+                for rid, _ in unprocessed:
+                    applied_set.add(rid)
+                new_last, applied_set = _advance_contiguous_cursor(
+                    state["last_log_id"], applied_set, min_inflight, all_done_ids
+                )
+                state = _save_sched_apply_cursor(new_last, applied_set)
+            elif applied_set and (min_inflight is None or min(applied_set) < min_inflight):
+                new_last, applied_set = _advance_contiguous_cursor(
+                    state["last_log_id"], applied_set, min_inflight, all_done_ids or sorted(applied_set)
+                )
+                if new_last != state["last_log_id"]:
+                    state = _save_sched_apply_cursor(new_last, applied_set)
+
+            if enabled_tasks == 0 and inflight_cnt == 0 and not pending_replacements:
+                sleep_sec = 60.0
+            else:
+                sleep_sec = 10.0
         except Exception:
-            pass
+            sleep_sec = 10.0
 
 
 if __name__ == "__main__":

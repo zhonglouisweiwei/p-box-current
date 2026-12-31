@@ -4,11 +4,13 @@
 The panel's own core update source (github.com/p-box2025/singboxs and
 github.com/p-box2025/mihomos) returns 404, so the "core management" page can no
 longer detect or fetch new cores.  This script talks to the upstream projects
-directly, validates the candidate against the live sing-box config, installs it,
-restarts the proxy through the panel API and rolls back automatically if the
+directly, validates the candidate against the live sing-box/mihomo config,
+installs the underlying real ELF binary while preserving wrapper shims, restarts
+the proxy through the panel API when active, and rolls back automatically if the
 proxy fails to come up.
 """
 
+import fcntl
 import gzip
 import hashlib
 import json
@@ -20,8 +22,8 @@ import sys
 import tarfile
 import tempfile
 import time
-import urllib.request
 import urllib.error
+import urllib.request
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
 
@@ -31,6 +33,21 @@ CONF_CORE = "/etc/pbox-core-update.conf"
 CF_PROBE = "https://www.cloudflare.com/cdn-cgi/trace"
 UA = {"User-Agent": "pbox-core-update/1.0", "Accept": "application/vnd.github+json"}
 STATE = "/run/pbox-core-update.state"
+CORE_INSTALL_LOCK = "/run/pbox-core-install.lock"
+MIHOMO_SHIM_BACKUP = "/opt/p-box/scripts/mihomo-shim.sh"
+MIHOMO_MAIN_CFG = "/opt/p-box/data/configs/config.yaml"
+MIHOMO_DATA_DIR = "/opt/p-box/data"
+
+MIHOMO_SHIM_BYTES = (
+    b"#!/bin/bash\n"
+    b"set -eu\n"
+    b'BASE="$(cd "$(dirname "$0")" && pwd)"\n'
+    b'if [ "$#" -eq 1 ] && [ "$1" = "version" ]; then\n'
+    b'  exec "$BASE/mihomo-real" -v\n'
+    b"else\n"
+    b'  exec "$BASE/mihomo-real" "$@"\n'
+    b"fi\n"
+)
 
 CORES = {
     "sing-box": {
@@ -44,6 +61,7 @@ CORES = {
     "mihomo": {
         "repo": "MetaCubeX/mihomo",
         "path": "/opt/p-box/data/cores/mihomo",
+        "real_path": "/opt/p-box/data/cores/mihomo-real",
         "asset": re.compile(r"^mihomo-linux-amd64-v3-v?(?P<ver>[\d.]+)\.gz$"),
         "version_args": ["-v"],
         "version_re": re.compile(r"Mihomo Meta (\S+)"),
@@ -85,12 +103,25 @@ def gh_latest(repo):
     return rel["tag_name"].lstrip("v"), rel["assets"]
 
 
+def is_elf_x86_64(path):
+    if not os.path.isfile(path):
+        return False
+    try:
+        with open(path, "rb") as fh:
+            hdr = fh.read(20)
+        return len(hdr) >= 20 and hdr[:4] == b"\x7fELF" and hdr[4] == 2 and int.from_bytes(hdr[18:20], "little") == 0x3E
+    except OSError:
+        return False
+
+
 def installed_version(core):
-    path = core["path"]
-    if not os.path.exists(path):
+    probe_path = core["path"]
+    if core.get("real_path") and os.path.isfile(core["real_path"]) and not os.path.exists(probe_path):
+        probe_path = core["real_path"]
+    if not os.path.exists(probe_path):
         return None
     try:
-        out = subprocess.run([path] + core["version_args"], capture_output=True, text=True, timeout=20)
+        out = subprocess.run([probe_path] + core["version_args"], capture_output=True, text=True, timeout=20)
         text = out.stdout + out.stderr
         m = core["version_re"].search(text)
         return m.group(1).lstrip("v") if m else None
@@ -200,11 +231,14 @@ def restart_and_verify(token, core_name, expect_version=None):
 
 
 def atomic_write(path, writer, mode):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".pbox-core-")
     try:
         with os.fdopen(fd, "wb") as output:
             writer(output)
             os.fchmod(output.fileno(), mode)
+            if os.geteuid() == 0:
+                os.fchown(output.fileno(), 0, 0)
             output.flush()
             os.fsync(output.fileno())
         os.replace(temporary, path)
@@ -220,6 +254,39 @@ def atomic_copy(source, destination):
 
 def set_pointer(path, data):
     atomic_write(path, lambda output: output.write(data), 0o644)
+
+
+def load_mihomo_shim_bytes():
+    for candidate in (CORES["mihomo"]["path"], MIHOMO_SHIM_BACKUP):
+        if os.path.isfile(candidate):
+            try:
+                with open(candidate, "rb") as fh:
+                    raw = fh.read()
+                if raw[:2] == b"#!" and b"mihomo-real" in raw:
+                    return raw
+            except OSError:
+                pass
+    return MIHOMO_SHIM_BYTES
+
+
+def acquire_core_lock():
+    os.makedirs(os.path.dirname(CORE_INSTALL_LOCK), exist_ok=True)
+    fd = os.open(CORE_INSTALL_LOCK, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        return fd
+    except Exception:
+        os.close(fd)
+        raise
+
+
+def release_core_lock(fd):
+    if fd is None:
+        return
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
 
 
 def update_core(name, core, token, mode, allow_minor, validate_only=False):
@@ -258,6 +325,8 @@ def update_core(name, core, token, mode, allow_minor, validate_only=False):
 
     workdir = tempfile.mkdtemp(prefix="pbox-core-")
     archive = os.path.join(workdir, asset["name"])
+    lock_fd = None
+    backup_real = None
     try:
         digest = asset.get("digest") or ""
         if not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
@@ -270,6 +339,8 @@ def update_core(name, core, token, mode, allow_minor, validate_only=False):
         log("  downloaded %s (%d bytes)" % (asset["name"], size))
         newbin = extract_binary(name, archive, workdir)
         os.chmod(newbin, 0o755)
+        if not is_elf_x86_64(newbin):
+            raise RuntimeError("extracted %s binary is not a valid Linux x86_64 ELF" % name)
 
         probe = subprocess.run([newbin] + core["version_args"], capture_output=True, text=True, timeout=30)
         m = core["version_re"].search(probe.stdout + probe.stderr)
@@ -293,10 +364,24 @@ def update_core(name, core, token, mode, allow_minor, validate_only=False):
                 log((check.stderr or check.stdout).strip()[:800])
                 return False
             log("  config check passed")
+        elif name == "mihomo" and os.path.isfile(MIHOMO_MAIN_CFG) and os.path.getsize(MIHOMO_MAIN_CFG) > 0:
+            check = subprocess.run(
+                [newbin, "-d", MIHOMO_DATA_DIR, "-f", MIHOMO_MAIN_CFG, "-t"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            if check.returncode != 0:
+                log("  mihomo config test (-t) failed with new core, keeping current version:")
+                log((check.stderr or check.stdout).strip()[:800])
+                return False
+            log("  mihomo config test (-t) passed")
 
         if validate_only:
             log("  validate-only: candidate is usable, not installing")
             return False
+
+        lock_fd = acquire_core_lock()
 
         st = proxy_status(token)
         if not isinstance(st.get("running"), bool) or (st["running"] and not st.get("coreType")):
@@ -306,19 +391,31 @@ def update_core(name, core, token, mode, allow_minor, validate_only=False):
             raise RuntimeError("baseline proxy probe failed; keeping current core")
 
         path = core["path"]
-        with open(path, "rb") as executable:
-            shim = name == "sing-box" and executable.read(2) == b"#!"
-        if shim:
+        if name == "mihomo":
+            real_path = core["real_path"]
+            shim_bytes = load_mihomo_shim_bytes()
+            if os.path.isfile(path) and not os.path.islink(path) and is_elf_x86_64(path):
+                os.chmod(path, 0o755)
+                if os.geteuid() == 0:
+                    os.chown(path, 0, 0)
+                os.replace(path, real_path)
+            if os.path.isfile(real_path) and is_elf_x86_64(real_path):
+                backup_real = os.path.join(workdir, "mihomo-real.prev")
+                shutil.copy2(real_path, backup_real)
+            atomic_copy(newbin, real_path)
+            atomic_write(path, lambda output: output.write(shim_bytes), 0o755)
+        else:
+            with open(path, "rb") as executable:
+                shim = name == "sing-box" and executable.read(2) == b"#!"
+            if not shim:
+                raise RuntimeError("sing-box wrapper shim missing; refusing to overwrite %s directly" % path)
             pointer = os.path.join(os.path.dirname(path), "sing-box-real")
             with open(pointer, "rb") as original:
                 previous = original.read()
             target = path + "-" + latest
             atomic_copy(newbin, target)
             set_pointer(pointer, os.path.basename(target).encode() + b"\n")
-        else:
-            backup = path + ".bak"
-            atomic_copy(path, backup)
-            atomic_copy(newbin, path)
+            set_pointer(os.path.join(os.path.dirname(path), "sing-box.version"), latest.encode() + b"\n")
 
         if active:
             try:
@@ -327,10 +424,15 @@ def update_core(name, core, token, mode, allow_minor, validate_only=False):
                     return True
             except Exception as exc:
                 log("  new core verification error: %s" % type(exc).__name__)
-            if shim:
-                set_pointer(pointer, previous)
+            if name == "mihomo":
+                if backup_real and os.path.isfile(backup_real):
+                    atomic_copy(backup_real, core["real_path"])
+                atomic_write(path, lambda output: output.write(load_mihomo_shim_bytes()), 0o755)
             else:
-                atomic_copy(backup, path)
+                set_pointer(pointer, previous)
+                prev_ver = previous.decode("ascii", "ignore").strip().removeprefix("sing-box-")
+                if prev_ver:
+                    set_pointer(os.path.join(os.path.dirname(path), "sing-box.version"), prev_ver.encode() + b"\n")
             if not restart_and_verify(token, core["panel_name"], current):
                 raise RuntimeError("previous core restored on disk but restart verification failed")
             log("  previous core restored and verified: %s %s" % (name, current))
@@ -339,9 +441,17 @@ def update_core(name, core, token, mode, allow_minor, validate_only=False):
         log("  %s is not the active core; installed without restart" % name)
         return True
     except Exception as exc:
+        if name == "mihomo" and backup_real and os.path.isfile(backup_real):
+            try:
+                if not is_elf_x86_64(core["real_path"]):
+                    atomic_copy(backup_real, core["real_path"])
+                atomic_write(core["path"], lambda output: output.write(load_mihomo_shim_bytes()), 0o755)
+            except Exception:
+                pass
         log("  error: %s" % exc)
         return False
     finally:
+        release_core_lock(lock_fd)
         shutil.rmtree(workdir, ignore_errors=True)
 
 

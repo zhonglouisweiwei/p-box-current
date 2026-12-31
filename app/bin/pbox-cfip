@@ -193,32 +193,40 @@ def build_expanded_scan_args(scan_args, meta):
 
 
 def fetch_probe_targets():
-    for idx, url in enumerate(PROBE_TARGETS_URLS):
-        timeout = 0.8 if idx == 0 else 0.4
-        try:
-            req = urllib.request.Request(url, method="GET")
-            with NO_PROXY_OPENER.open(req, timeout=timeout) as resp:
-                if resp.status != 200:
-                    continue
-                payload = json.loads(resp.read(32768).decode("utf-8"))
-            raw_targets = (payload or {}).get("targets") or []
-            valid = []
-            for t in raw_targets:
-                if isinstance(t, dict):
-                    sni = str(t.get("sni") or "").strip()
-                    host = str(t.get("host") or "").strip()
-                    if sni and host:
-                        valid.append({"sni": sni, "host": host})
-            return valid[:3]
-        except Exception:
-            continue
+    for attempt in range(2):
+        for idx, url in enumerate(PROBE_TARGETS_URLS):
+            timeout = 0.8 if idx == 0 else 0.4
+            try:
+                req = urllib.request.Request(url, method="GET")
+                with NO_PROXY_OPENER.open(req, timeout=timeout) as resp:
+                    if resp.status != 200:
+                        continue
+                    payload = json.loads(resp.read(32768).decode("utf-8"))
+                raw_targets = (payload or {}).get("targets") or []
+                valid = []
+                for t in raw_targets:
+                    if isinstance(t, dict):
+                        sni = str(t.get("sni") or "").strip()
+                        host = str(t.get("host") or "").strip()
+                        if sni and host:
+                            valid.append({"sni": sni, "host": host, "insecure": bool(t.get("insecure", False))})
+                return valid[:3]
+            except Exception:
+                continue
+        if attempt == 0:
+            try:
+                import time
+                time.sleep(0.25)
+            except Exception:
+                pass
     return []
 
 
-def make_ssl_context():
+def make_ssl_context(verify_cert=True):
     ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
+    if not verify_cert:
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
     return ctx
 
 
@@ -300,8 +308,12 @@ def filter_results_against_targets(results, targets, port):
     if not ips or not targets:
         return results
 
-    ssl_ctx = make_ssl_context()
+    ssl_verified_ctx = make_ssl_context(verify_cert=True)
+    ssl_insecure_ctx = make_ssl_context(verify_cert=False)
     outcome_cache = {}
+
+    def _ctx_for(target):
+        return ssl_insecure_ctx if target.get("insecure") else ssl_verified_ctx
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
         if len(targets) == 1:
@@ -309,7 +321,7 @@ def filter_results_against_targets(results, targets, port):
         else:
             canary_ips = ips[: min(2, len(ips))]
             canary_futs = {
-                pool.submit(probe_single_ip_target, ssl_ctx, ip, port, t["sni"], t["host"]): (ip, t["sni"], t["host"])
+                pool.submit(probe_single_ip_target, _ctx_for(t), ip, port, t["sni"], t["host"]): (ip, t["sni"], t["host"])
                 for ip in canary_ips
                 for t in targets
             }
@@ -340,7 +352,7 @@ def filter_results_against_targets(results, targets, port):
             for t in active_targets:
                 key = (ip, t["sni"], t["host"])
                 if key not in outcome_cache:
-                    rem_futs[pool.submit(probe_single_ip_target, ssl_ctx, ip, port, t["sni"], t["host"])] = key
+                    rem_futs[pool.submit(probe_single_ip_target, _ctx_for(t), ip, port, t["sni"], t["host"])] = key
         for fut, key in rem_futs.items():
             try:
                 outcome_cache[key] = fut.result()
@@ -348,7 +360,7 @@ def filter_results_against_targets(results, targets, port):
                 outcome_cache[key] = "conn_fail"
 
     accepted = []
-    non_restricted = []
+    rejected_states = {"restricted", "cf_530", "conn_fail"}
     for item in results:
         if not isinstance(item, dict):
             continue
@@ -356,14 +368,12 @@ def filter_results_against_targets(results, targets, port):
         if not ip:
             continue
         outs = [outcome_cache.get((ip, t["sni"], t["host"]), "conn_fail") for t in active_targets]
-        if "restricted" in outs:
+        if any(o in rejected_states for o in outs):
             continue
-        non_restricted.append(item)
-        if "conn_fail" in outs:
-            continue
-        accepted.append(item)
+        if all(o == "live_ok" for o in outs):
+            accepted.append(item)
 
-    return accepted if accepted else non_restricted
+    return accepted
 
 
 def stream_stderr(pipe):

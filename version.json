@@ -1,28 +1,28 @@
 {
-  "version": "3.2.7",
-  "latest": "3.2.7",
-  "latest_version": "3.2.7",
-  "tag_name": "v3.2.7",
-  "tag": "v3.2.7",
-  "published_at": "2026-12-31T22:30:00+08:00",
-  "download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.7/p-box-3.2.7-linux-amd64.tar.gz",
-  "sha256": "3e48a38356dbe5b6bb5545814a41396e20e34095af5ca85891a028a9d25696cd",
-  "file_size": 72363098,
+  "version": "3.2.8",
+  "latest": "3.2.8",
+  "latest_version": "3.2.8",
+  "tag_name": "v3.2.8",
+  "tag": "v3.2.8",
+  "published_at": "2027-01-01T04:28:45+08:00",
+  "download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.8/p-box-3.2.8-linux-amd64.tar.gz",
+  "sha256": "034702b5b565a3281f9cbf56d67bde56b4cd4f6a11475b6b7e7493b016492654",
+  "file_size": 72667245,
   "sync_script_url": "https://raw.githubusercontent.com/zhonglouisweiwei/p-box-current/main/sync-pbox.sh",
-  "sync_script_sha256": "3f45090904d02f55a285728f4341986eb29bed42e782ba817349c019c7778617",
-  "release_notes": "P-BOX v3.2.7 社区维护版：\n1. 新增 pbox-cfip 物理 WAN 直连绕过与 Cloudflare Error 1034 受限边缘 IP 自动过滤包装层：自动降权 uid=65534 (nobody) 匹配 nftables 豁免直出物理 WAN，无需在优选扫描期间停止 sing-box TUN 代理；结合本地回环只读接口 127.0.0.1:8666/internal/cf-probe-targets 对本机 L7 WS/HTTPUpgrade/gRPC TLS 节点域名执行真实 SNI + Host 复核，精准剔除 Error 1034/1003/1000 受限边缘 IP；\n2. 在 pbox-version-mock 中新增 127.0.0.1:8666 回环自动应用桥接服务与定时优选完成监听机制，全面打通手动替换节点 IP 与后台定时优选后的 sing-box 配置自动重新生成及热重载闭环（proxy_restarted: true）；\n3. 升级前端 Cloudflare 优选面板：默认启用 tool 零断网扫描绕过模式，支持在节点替换、智能替换与定时优选任务中自动识别手动创建的 WS/HTTPUpgrade/gRPC Cloudflare 兼容节点（自动排除订阅节点及 Reality/Hysteria2/TUIC/WireGuard 等协议），并补齐配置热应用兜底联动；\n4. 加固 /etc/logrotate.d/pbox-core（su root root + size 50M / maxsize 50M + rotate 2 + copytruncate）与升级前超限日志自动清理，配合每小时 logrotate.timer 严控 /var/log/pbox-core.log 体积上限，防止小容量根分区满盘。",
+  "sync_script_sha256": "69ad3b5d47725b74e9c9d5df50a4a3f6984cc3a4bf6e0739acbed904385cfd07",
+  "release_notes": "P-BOX v3.2.8 社区维护版：\n1. 新增 Mihomo 透明包装层（mihomo -> mihomo-real，兼容单参数 version 探针）与升级防降级保护：升级/同步自动原子保留现网已安装的更高版本 Mihomo ELF 核心，在线下载/重装/自动更新统一文件锁并强制校验 x86-64 ELF、-v 与 -t 配置兼容性，失败自动回滚；同步将 config_template.json 全部 23 处 testingcf.jsdelivr.net 迁移为 fastly.jsdelivr.net；\n2. 加固 pbox-cfip L7 目标复核与定时替换应用闭环：启用真实目标 TLS 证书校验并剔除 HTTP 530 源站异常 IP 与连接失败候选；在 /run/pbox-sched-apply.json (0600) 持久化定时优选应用游标与乱序完成集合，配合 127.0.0.1:8666 互斥去重窗口与 200 确认提交，同时按需补齐 /etc/nginx/sites-available/pbox 预览符号链接；\n3. 升级 pbox-cfg-translate.py 幂等翻译器与 sing-box 流式日志降噪：自动为缺失 ALPN 的 WS+TLS 出站补齐 http/1.1、为 proxy 选择器补齐默认 proxy-main、1.13+ 模式按严格白名单重建 urltest；精准拦截 googlevideo.com UDP 443 QUIC、收敛 300ms 嗅探超时（1.12 模式保留入站 sniff_override_destination 兼容 Cloudflare Worker 域名拨号并为 steam-cdn-direct 绑定 dns-steam-cn 本地解析器，1.13+ 自动剥离弃用入站嗅探字段）、净化引导域名清单、前置 RFC 9462 resolver.arpa/私网反查预定义 DNS 规则并对齐国内规则集至 dns-cn（缓存提升至 4096）、对齐 tun-in MTU 1500 与 dns-in TCP/UDP，并在 sing-box 包装层过滤 INFO 连接流水及限流 read tun: not pollable 异常；\n4. 收敛 1GB 内存安全 sysctl.d 参数（消除三文件冲突键、保留内核原生 tcp_mem 阈值、全局关闭单臂旁路由 ICMP Redirect）并新增 pbox-nic-tune.service 动态识别物理默认路由 vmxnet3 网卡安全提升环形缓冲区至 RX 2048 / TX 1024。",
   "assets": [
     {
-      "name": "p-box-3.2.7-linux-amd64.tar.gz",
-      "browser_download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.7/p-box-3.2.7-linux-amd64.tar.gz",
-      "size": 72363098,
-      "sha256": "3e48a38356dbe5b6bb5545814a41396e20e34095af5ca85891a028a9d25696cd"
+      "name": "p-box-3.2.8-linux-amd64.tar.gz",
+      "browser_download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.8/p-box-3.2.8-linux-amd64.tar.gz",
+      "size": 72667245,
+      "sha256": "034702b5b565a3281f9cbf56d67bde56b4cd4f6a11475b6b7e7493b016492654"
     },
     {
       "name": "sync-pbox.sh",
-      "browser_download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.7/sync-pbox.sh",
-      "size": 45806,
-      "sha256": "3f45090904d02f55a285728f4341986eb29bed42e782ba817349c019c7778617"
+      "browser_download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.8/sync-pbox.sh",
+      "size": 50309,
+      "sha256": "69ad3b5d47725b74e9c9d5df50a4a3f6984cc3a4bf6e0739acbed904385cfd07"
     }
   ]
 }

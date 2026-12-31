@@ -4,12 +4,17 @@
 
 | 组件 | 当前版本 |
 | --- | --- |
-| P-BOX 面板 | 3.2.7 |
+| P-BOX 面板 | 3.2.8 |
 | sing-box | 1.12.19，P-BOX 兼容构建 |
-| Mihomo | 1.19.34，Linux amd64-v3 |
+| Mihomo | 1.19.34（随包基线，升级自动保留现网更高版本并通过透明包装层兼容 `version` 探针） |
 
-## 当前版本（v3.2.7）
+## 当前版本（v3.2.8）
 
+- **v3.2.8 核心修复**：
+  - **Mihomo 透明包装层与不降级核心升级保护**：将随包 Mihomo ELF 拆分为 `mihomo-real` + `0755` `mihomo` 包装脚本（单参数 `version` 自动映射 `-v`）；升级与同步时若检测到线上已是更新版本 ELF 核心，自动原子迁移保留至 `mihomo-real` 绝不回退；在 `pbox-version-mock` 与 `pbox-core-update` 中统一安装锁、x86-64 ELF 与 `-v` / `-t` 配置预检、失败自动回滚 `mihomo-real` 及非活动核心免重启保护；将 `app/data/config_template.json` 全部 23 处 `testingcf.jsdelivr.net` 切换为 `fastly.jsdelivr.net` 并提供幂等无损迁移（完整保留自定义规则源与用户设置）。
+  - **Cloudflare 优选 HTTP `530` 源站异常拦截、定时应用持久化游标与 Nginx 预览别名**：`pbox-cfip` 新增真实目标 TLS 证书校验并将 HTTP `530`（源站不可达）与 `Error 1034/1003/1000` 及连接失败统一拦截，禁止回退至失效候选 IP；加固 `scheduled_scan_apply_watcher` 将已应用游标与乱序完成集合持久化至 `/run/pbox-sched-apply.json`（`0600`），配合 `:8666` 并发锁与短窗口去重，仅在确认 `/api/proxy/apply` 返回 `200` 后推进游标，且仅在无启用任务与无待办替换时进入 `60s` 低功耗轮询；自动按需补齐 `/etc/nginx/sites-available/pbox -> p-box` 相对符号链接以支持面板 Nginx 预览。
+  - **Sing-Box 配置翻译器幂等优化与核心日志流式降噪 (`pbox-cfg-translate.py` & `sing-box` shim)**：自动为未显式指定 ALPN 的 `WS + TLS` 出站补齐 `alpn: ["http/1.1"]`、为 `proxy` 选择器补齐默认 `proxy-main`，并在 `1.13+` 模式下按严格白名单重建 `urltest`；在 `media-proxy` / `geosite-youtube` 规则前精准插入单条 `googlevideo.com` UDP `443` QUIC 拒绝规则（不误伤微信、Apple、Steam、BT 与游戏 UDP）；将嗅探超时收敛为 `300ms`（路由层规范为 `53 hijack-dns -> 300ms sniff -> protocol=dns`；`1.12` 模式保留入站 `sniff_override_destination` 兼容 Cloudflare Worker 域名拨号并为 `steam-cdn-direct` 绑定 `dns-steam-cn` 本地解析器，`1.13+` 模式自动剥离弃用入站嗅探字段），净化自动生成的 `dns-local` / `direct` 污染域名清单；前置 RFC 9462 `resolver.arpa`（`NOERROR`）与私网反查/本地后缀（`NXDOMAIN`）预定义规则，修正 `dns-cn-3`、对齐直连国内规则集至 `dns-cn` 并将 DNS 缓存容量提升至 `4096`；将 `tun-in` MTU 对齐为 `1500`、为 `dns-in` 启用 `["tcp", "udp"]` 双协议监听；在 `sing-box` 包装层内置无阻塞流式日志过滤器，100% 保留非 `OPT` DNS 统计、告警与错误日志，剔除 `INFO` 连接流水并对连续 `read tun: not pollable` 异常按每 500 次限流汇总。
+  - **1GB 内存安全内核参数收敛与 `vmxnet3` 动态网卡调优服务**：清理 `/etc/sysctl.d/99-p-box.conf`、`99-pbox-network.conf` 与 `99-pbox.conf` 跨文件冲突键（保持内核原生 `tcp_mem` 安全阈值不变，收敛 `tcp_rmem/wmem` 默认 `128KB` / 上限 `16MB`、`somaxconn=32768`、`tcp_max_syn_backlog=8192`、`tcp_keepalive_time=300` 并全局关闭单臂旁路由 `send_redirects` / `accept_redirects`）；新增 `pbox-nic-tune.service` 在网络就绪后自动识别唯一物理默认路由网卡，关闭接口级 ICMP 重定向，并对 `vmxnet3` 网卡按硬件上限安全提升环形缓冲区至 `RX 2048 / TX 1024`。
 - **v3.2.7 核心修复**：
   - 新增 `pbox-cfip` 物理 WAN 直连绕过与 Cloudflare `Error 1034` 受限边缘 IP 自动过滤包装层（自动降权 `uid=65534` 匹配 `nftables` 豁免直出物理 WAN，无需停用 `sing-box` TUN 代理；结合本地回环只读接口 `127.0.0.1:8666/internal/cf-probe-targets` 对本机 L7 `WS`/`HTTPUpgrade`/`gRPC` TLS 节点域名执行真实 `SNI + Host` 探测，自动剔除触发 `Error 1034/1003/1000` 的受限边缘 IP）。
   - 在 `pbox-version-mock` 中新增 `127.0.0.1:8666` 回环自动应用桥接服务与定时优选日志监听机制，彻底打通节点 IP 替换与后台定时优选后的 `sing-box` 配置自动重生成及热重载闭环（`proxy_restarted: true`）。
@@ -90,9 +95,9 @@ sudo bash install.sh --activate
 | 内核 | 随包提供的二进制 | 官方发布文件 |
 | --- | --- | --- |
 | sing-box 1.12.19 | [P-BOX 兼容构建](app/data/cores/sing-box-1.12.19) | [SagerNet Linux amd64](https://github.com/SagerNet/sing-box/releases/download/v1.12.19/sing-box-1.12.19-linux-amd64.tar.gz) |
-| Mihomo 1.19.34 | [Linux amd64-v3](app/data/cores/mihomo) | [MetaCubeX Linux amd64-v3](https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-linux-amd64-v3-v1.19.34.gz) |
+| Mihomo 1.19.34 | [Linux amd64-v3](app/data/cores/mihomo-real) | [MetaCubeX Linux amd64-v3](https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-linux-amd64-v3-v1.19.34.gz) |
 
-官方 Mihomo 压缩包解压后的二进制与随包文件完全一致。官方 sing-box 同版本与 P-BOX 兼容构建的二进制不同，现有面板统计依赖兼容构建的扩展接口。恢复 sing-box 时请保留 `app/data/cores/sing-box` 启动脚本与 `sing-box-real` 版本指针，并使用随包的兼容二进制。
+官方 Mihomo 压缩包解压后的二进制与随包 `mihomo-real` 文件完全一致（`app/data/cores/mihomo` 为兼容面板单参数 `version` 探针的 `0755` 透明包装脚本）。官方 sing-box 同版本与 P-BOX 兼容构建的二进制不同，现有面板统计依赖兼容构建的扩展接口。恢复 sing-box 时请保留 `app/data/cores/sing-box` 启动脚本与 `sing-box-real` 版本指针，并使用随包的兼容二进制。
 
 核心管理页面已原生支持 Mihomo（对接 `MetaCubeX/mihomo` 官方 Release）与 Sing-Box（保护 `sing-box` 透明包装层与 `sing-box-real` 指针，并经 `sing-box check` 预检）的在线检测、更新、重装及离线归档导出。系统的后台内核检查定时器仍由 `/etc/pbox-core-update.conf` 管理，默认 `MODE=check`。需要试验新内核时，先在单独的测试环境核对 DNS、TUN、分流、故障切换和统计接口。
 
@@ -115,10 +120,10 @@ sudo bash install.sh --activate
 
 ~~~bash
 sudo nginx -t
-sudo systemctl status p-box.service pbox-core-gateway.service pbox-version-mock.service nginx.service --no-pager
+sudo systemctl status p-box.service pbox-core-gateway.service pbox-version-mock.service pbox-nic-tune.service nginx.service --no-pager
 systemctl list-timers pbox-core-update.timer pbox-auto-update.timer pbox-guard.timer
 /opt/p-box/data/cores/sing-box version
-/opt/p-box/data/cores/mihomo -v
+/opt/p-box/data/cores/mihomo version
 ~~~
 
 - 面板无法打开时，检查 Nginx 的 80 端口、局域网地址和 `p-box.service` 日志。

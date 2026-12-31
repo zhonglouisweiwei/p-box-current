@@ -32,7 +32,18 @@ import urllib.request
 
 DEFAULT_REPO = "zhonglouisweiwei/p-box-current"
 DEFAULT_BRANCH = "main"
-FALLBACK_VERSION = "3.2.7"
+FALLBACK_VERSION = "3.2.8"
+
+MIHOMO_SHIM_BYTES = (
+    b"#!/bin/bash\n"
+    b"set -eu\n"
+    b'BASE="$(cd "$(dirname "$0")" && pwd)"\n'
+    b'if [ "$#" -eq 1 ] && [ "$1" = "version" ]; then\n'
+    b'  exec "$BASE/mihomo-real" -v\n'
+    b"else\n"
+    b'  exec "$BASE/mihomo-real" "$@"\n'
+    b"fi\n"
+)
 
 UPSTREAM_CONF = "/etc/pbox-upstream.conf"
 DB_PATH = "/opt/p-box/data/db/p-box.db"
@@ -632,9 +643,13 @@ def disk_rescue_and_backup(backup_dir, exclude_stage_dir=""):
         "/opt/p-box/VERSION",
         "/opt/p-box/start.sh",
         "/opt/p-box/scripts/cleanup-firewall.sh",
+        "/opt/p-box/scripts/sing-box-shim.sh",
+        "/opt/p-box/scripts/mihomo-shim.sh",
+        "/opt/p-box/data/config_template.json",
         "/opt/p-box/data/configs/singbox-config.json",
         "/opt/p-box/frontend-20261204",
         "/etc/nginx/sites-available/p-box",
+        "/etc/nginx/sites-available/pbox",
         "/etc/nginx/sites-enabled/p-box",
         "/etc/pbox-guard.conf",
         "/etc/pbox-core-update.conf",
@@ -645,7 +660,8 @@ def disk_rescue_and_backup(backup_dir, exclude_stage_dir=""):
         backup_item(item)
 
     for pat in ("/usr/local/sbin/pbox-*.py", "/etc/systemd/system/p-box.service",
-                "/etc/systemd/system/pbox-*.service", "/etc/systemd/system/pbox-*.timer"):
+                "/etc/systemd/system/pbox-*.service", "/etc/systemd/system/pbox-*.timer",
+                "/etc/sysctl.d/99-*.conf"):
         for f in glob.glob(pat):
             backup_item(f)
 
@@ -658,7 +674,22 @@ def disk_rescue_and_backup(backup_dir, exclude_stage_dir=""):
                 backup_item(sb_path)
                 backup_item("/opt/p-box/data/cores/sing-box-real")
                 backup_item("/opt/p-box/data/cores/sing-box.version")
-    write_bytes_atomic(os.path.join(backup_dir, "meta.env"), f"CORE_WAS_SHIM={core_was_shim}\n".encode(), 0o600)
+
+    mihomo_was_shim = 0
+    mh_path = "/opt/p-box/data/cores/mihomo"
+    if os.path.isfile(mh_path) and not os.path.islink(mh_path):
+        with open(mh_path, "rb") as fh:
+            if fh.read(2) == b"#!":
+                mihomo_was_shim = 1
+                backup_item(mh_path)
+
+    ngx_alias_preexisted = 1 if os.path.lexists("/etc/nginx/sites-available/pbox") else 0
+    meta_body = (
+        f"CORE_WAS_SHIM={core_was_shim}\n"
+        f"MIHOMO_WAS_SHIM={mihomo_was_shim}\n"
+        f"NGINX_PBOX_ALIAS_PREEXISTED={ngx_alias_preexisted}\n"
+    )
+    write_bytes_atomic(os.path.join(backup_dir, "meta.env"), meta_body.encode("ascii"), 0o600)
 
     restore_script = """#!/usr/bin/env bash
 set -euo pipefail
@@ -670,6 +701,32 @@ SNAP_DIR="$(cd "$(dirname "$0")" && pwd)"
 KEEP_DB=0
 [[ "${1:-}" == "--keep-db" ]] && KEEP_DB=1
 systemctl stop p-box.service pbox-core-gateway.service pbox-version-mock.service 2>/dev/null || true
+if [[ -f "${SNAP_DIR}/meta.env" ]]; then
+  # shellcheck disable=SC1091
+  source "${SNAP_DIR}/meta.env"
+  if [[ "${CORE_WAS_SHIM:-0}" -eq 0 && -f /opt/p-box/data/cores/sing-box-real ]]; then
+    REAL_BIN="$(cat /opt/p-box/data/cores/sing-box-real)"
+    if [[ -n "$REAL_BIN" && -f "/opt/p-box/data/cores/${REAL_BIN}" ]]; then
+      cp -f "/opt/p-box/data/cores/${REAL_BIN}" /opt/p-box/data/cores/sing-box
+      chmod 755 /opt/p-box/data/cores/sing-box
+      rm -f /opt/p-box/data/cores/sing-box-real /opt/p-box/data/cores/sing-box.version
+    fi
+  fi
+  if [[ "${MIHOMO_WAS_SHIM:-0}" -eq 0 ]]; then
+    if [[ -f /opt/p-box/data/cores/mihomo-real ]] && head -c 4 /opt/p-box/data/cores/mihomo-real 2>/dev/null | grep -q $'\\x7fELF'; then
+      chmod 755 /opt/p-box/data/cores/mihomo-real
+      chown root:root /opt/p-box/data/cores/mihomo-real
+      mv -f /opt/p-box/data/cores/mihomo-real /opt/p-box/data/cores/mihomo
+    fi
+  elif [[ -f /opt/p-box/data/cores/mihomo ]] && head -c 4 /opt/p-box/data/cores/mihomo 2>/dev/null | grep -q $'\\x7fELF'; then
+    chmod 755 /opt/p-box/data/cores/mihomo
+    chown root:root /opt/p-box/data/cores/mihomo
+    mv -f /opt/p-box/data/cores/mihomo /opt/p-box/data/cores/mihomo-real
+  fi
+  if [[ "${NGINX_PBOX_ALIAS_PREEXISTED:-1}" -eq 0 && -L /etc/nginx/sites-available/pbox ]]; then
+    rm -f /etc/nginx/sites-available/pbox
+  fi
+fi
 if [[ -d "${SNAP_DIR}/files" ]]; then
   cp -a "${SNAP_DIR}/files/." /
 fi
@@ -679,6 +736,7 @@ if [[ "$KEEP_DB" -eq 0 && -f "${SNAP_DIR}/p-box.db" ]]; then
   cp -f "${SNAP_DIR}/p-box.db" /opt/p-box/data/db/p-box.db
   chmod 644 /opt/p-box/data/db/p-box.db
 fi
+sysctl --system >/dev/null 2>&1 || true
 systemctl daemon-reload
 nginx -t && systemctl reload nginx || systemctl restart nginx
 systemctl restart pbox-version-mock.service 2>/dev/null || true
@@ -718,17 +776,73 @@ def run_safe_db_migrations():
             "WHERE url LIKE '%testingcf.jsdelivr.net%'"
         )
 
-    for wg_tbl in sorted(t for t in tables if t.startswith("wireguard")):
-        cols = {r[1] for r in cur.execute(f"PRAGMA table_info({wg_tbl})")}
-        if "enabled" in cols:
-            cur.execute(f"UPDATE {wg_tbl} SET enabled = 0 WHERE enabled != 0")
-        if "auto_start" in cols:
-            cur.execute(f"UPDATE {wg_tbl} SET auto_start = 0 WHERE auto_start != 0")
-
     conn.commit()
     cur.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     conn.close()
+    migrate_jsdelivr_cdn_files()
     return core_type
+
+
+def migrate_jsdelivr_cdn_files():
+    targets = ["/opt/p-box/data/config_template.json"]
+    for pat in ("/opt/p-box/data/mihomo/proxy*.yaml", "/opt/p-box/data/configs/*.yaml"):
+        targets.extend(sorted(glob.glob(pat)))
+    seen = set()
+    for path in targets:
+        if path in seen or not os.path.isfile(path) or os.path.islink(path):
+            continue
+        seen.add(path)
+        try:
+            st_mode = os.stat(path).st_mode & 0o777
+            with open(path, "r", encoding="utf-8") as fh:
+                content = fh.read()
+            if "testingcf.jsdelivr.net" not in content:
+                continue
+            updated = content.replace("testingcf.jsdelivr.net", "fastly.jsdelivr.net")
+            if path.endswith(".json"):
+                json.loads(updated)
+            write_bytes_atomic(path, updated.encode("utf-8"), st_mode or 0o644)
+        except Exception as exc:
+            append_log(f"CDN 域名迁移提示 ({path}): {exc}")
+
+
+def reconcile_unmanaged_sysctl_conflicts():
+    managed_conflict_keys = {
+        "net.core.rmem_max",
+        "net.core.wmem_max",
+        "net.core.rmem_default",
+        "net.core.wmem_default",
+        "net.ipv4.tcp_rmem",
+        "net.ipv4.tcp_wmem",
+        "net.ipv4.tcp_mem",
+        "net.core.netdev_max_backlog",
+    }
+    z_link = "/etc/sysctl.d/99-z-pbox-speed.conf"
+    if os.path.islink(z_link):
+        try:
+            os.unlink(z_link)
+        except OSError:
+            pass
+    for path in sorted(glob.glob("/etc/sysctl.d/99-*pbox-speed*.conf")):
+        if os.path.islink(path) or not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                lines = fh.readlines()
+            kept = []
+            changed = False
+            for line in lines:
+                stripped = line.strip()
+                if stripped and not stripped.startswith(("#", ";")) and "=" in stripped:
+                    key = stripped.split("=", 1)[0].strip()
+                    if key in managed_conflict_keys:
+                        changed = True
+                        continue
+                kept.append(line)
+            if changed:
+                write_bytes_atomic(path, "".join(kept).encode("utf-8"), 0o644)
+        except OSError:
+            pass
 
 
 def apply_extracted_release(extract_dir, target_ver, repo, branch):
@@ -743,6 +857,15 @@ def apply_extracted_release(extract_dir, target_ver, repo, branch):
     ext_sb = os.path.join(extract_dir, "opt/p-box/data/cores/sing-box")
     if os.path.isfile(ext_sb):
         install_atomic(ext_sb, "/opt/p-box/scripts/sing-box-shim.sh", 0o755)
+
+    ext_mh_shim = os.path.join(extract_dir, "opt/p-box/data/cores/mihomo")
+    ext_mh_shim_alt = os.path.join(extract_dir, "opt/p-box/scripts/mihomo-shim.sh")
+    if os.path.isfile(ext_mh_shim):
+        with open(ext_mh_shim, "rb") as fh:
+            if fh.read(2) == b"#!":
+                install_atomic(ext_mh_shim, "/opt/p-box/scripts/mihomo-shim.sh", 0o755)
+    elif os.path.isfile(ext_mh_shim_alt):
+        install_atomic(ext_mh_shim_alt, "/opt/p-box/scripts/mihomo-shim.sh", 0o755)
 
     bin_dir = os.path.join(extract_dir, "opt/p-box/bin")
     if os.path.isdir(bin_dir):
@@ -850,7 +973,10 @@ def apply_extracted_release(extract_dir, target_ver, repo, branch):
             src = os.path.join(sysctl_dir, name)
             if os.path.isfile(src) and name.endswith(".conf"):
                 install_atomic(src, os.path.join("/etc/sysctl.d", name), 0o644)
-        subprocess.run(["sysctl", "--system"], capture_output=True)
+        reconcile_unmanaged_sysctl_conflicts()
+        sc_res = subprocess.run(["sysctl", "--system"], capture_output=True, text=True)
+        if sc_res.returncode != 0:
+            append_log(f"sysctl --system 提示 (rc={sc_res.returncode}): {(sc_res.stderr or sc_res.stdout).strip()[:200]}")
 
     if not os.path.isfile("/etc/pbox-core-update.conf"):
         src_cu = os.path.join(extract_dir, "etc/pbox-core-update.conf")
@@ -861,6 +987,8 @@ def apply_extracted_release(extract_dir, target_ver, repo, branch):
         os.chmod("/etc/pbox-guard.conf", 0o600)
 
     os.makedirs("/etc/nginx/sites-enabled", exist_ok=True)
+    if os.path.isfile("/etc/nginx/sites-available/p-box") and not os.path.lexists("/etc/nginx/sites-available/pbox"):
+        os.symlink("p-box", "/etc/nginx/sites-available/pbox")
     site_link = "/etc/nginx/sites-enabled/p-box"
     tmp_link = f"/etc/nginx/sites-enabled/.p-box.tmp.{os.getpid()}"
     if os.path.lexists(tmp_link):
@@ -907,11 +1035,42 @@ def apply_extracted_release(extract_dir, target_ver, repo, branch):
         except OSError:
             pass
 
-    if not os.path.isfile("/opt/p-box/data/cores/mihomo"):
-        gz_mh = "/opt/p-box/core-downloads/mihomo-linux-amd64-v3-v1.19.34.gz"
-        if os.path.isfile(gz_mh):
-            with gzip.open(gz_mh, "rb") as rf:
-                write_bytes_atomic("/opt/p-box/data/cores/mihomo", rf.read(), 0o755)
+    # Preserve existing newer Mihomo ELF (e.g. live v1.19.36) at mihomo-real before installing 0755 shim
+    live_mh = "/opt/p-box/data/cores/mihomo"
+    live_mh_real = "/opt/p-box/data/cores/mihomo-real"
+    if os.path.isfile(live_mh) and not os.path.islink(live_mh):
+        with open(live_mh, "rb") as fh:
+            is_mh_elf = fh.read(4) == b"\x7fELF"
+        if is_mh_elf:
+            os.chmod(live_mh, 0o755)
+            os.chown(live_mh, 0, 0)
+            os.replace(live_mh, live_mh_real)
+            append_log("已保留现有 Mihomo ELF 核心至 /opt/p-box/data/cores/mihomo-real")
+
+    mh_real_valid = False
+    if os.path.isfile(live_mh_real) and not os.path.islink(live_mh_real):
+        with open(live_mh_real, "rb") as fh:
+            mh_real_valid = fh.read(4) == b"\x7fELF"
+    if not mh_real_valid:
+        ext_mh_real = os.path.join(extract_dir, "opt/p-box/data/cores/mihomo-real")
+        if os.path.isfile(ext_mh_real):
+            install_atomic(ext_mh_real, live_mh_real, 0o755)
+        else:
+            gz_cands = sorted(glob.glob("/opt/p-box/core-downloads/mihomo-*.gz"))
+            if gz_cands:
+                with gzip.open(gz_cands[-1], "rb") as rf:
+                    write_bytes_atomic(live_mh_real, rf.read(), 0o755)
+
+    mh_shim_payload = None
+    for cand_shim in (ext_mh_shim, "/opt/p-box/scripts/mihomo-shim.sh"):
+        if os.path.isfile(cand_shim):
+            with open(cand_shim, "rb") as fh:
+                raw_s = fh.read()
+            if raw_s[:2] == b"#!" and b"mihomo-real" in raw_s:
+                mh_shim_payload = raw_s
+                break
+    write_bytes_atomic(live_mh, mh_shim_payload or MIHOMO_SHIM_BYTES, 0o755)
+    write_bytes_atomic("/opt/p-box/scripts/mihomo-shim.sh", mh_shim_payload or MIHOMO_SHIM_BYTES, 0o755)
 
     upstream_body = (
         "# P-BOX community upstream repository configuration\n"
@@ -1047,6 +1206,7 @@ def execute_upgrade(target_ver, proxy_prefix, force_reinstall=False, local_dir="
         subprocess.run(
             [
                 "systemctl", "enable",
+                "pbox-nic-tune.service",
                 "pbox-version-mock.service",
                 "pbox-core-gateway.service",
                 "p-box.service",
@@ -1056,6 +1216,7 @@ def execute_upgrade(target_ver, proxy_prefix, force_reinstall=False, local_dir="
             ],
             capture_output=True,
         )
+        subprocess.run(["systemctl", "start", "pbox-nic-tune.service"], capture_output=True)
         if shutil.which("nft"):
             subprocess.run(["systemctl", "enable", "--now", "pbox-panel-ingress.service"], capture_output=True)
         subprocess.run(["systemctl", "restart", "pbox-core-gateway.service"], check=True)
@@ -1159,7 +1320,7 @@ def run_auto_check():
 
 def main():
     parser = argparse.ArgumentParser(description="P-BOX cgroup-isolated self-updater")
-    parser.add_argument("--version", default="", help="Target semver (e.g. 3.2.7)")
+    parser.add_argument("--version", default="", help="Target semver (e.g. 3.2.8)")
     parser.add_argument("--proxy", default=None, help="GitHub proxy prefix or preset ID")
     parser.add_argument("--force-reinstall", action="store_true", help="Allow reinstalling current version")
     parser.add_argument("--auto-check", action="store_true", help="Run scheduled auto-update check")

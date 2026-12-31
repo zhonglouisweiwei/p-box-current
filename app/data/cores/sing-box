@@ -67,7 +67,80 @@ fi
 if [[ "$cmd" = run && "$cfg_real" = "$MAIN_CONFIG" ]]; then
   mv -f -- "$temporary" "$MAIN_OUTPUT"
   args[config_index]="$prefix$MAIN_OUTPUT"
-  exec "$REAL" "${args[@]}" > >(tee -a /var/log/pbox-core.log) 2>&1
+  exec "$REAL" "${args[@]}" > >(/usr/bin/python3 -u -c '
+import os, re, signal, sys
+
+if hasattr(signal, "SIGPIPE"):
+    signal.signal(signal.SIGPIPE, signal.SIG_IGN)
+log_path = sys.argv[1]
+os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
+log_fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+try:
+    os.fchmod(log_fd, 0o600)
+except OSError:
+    pass
+
+ansi_re = re.compile(rb"\x1b\[[0-9;]*m")
+chat_toks = (b"inbound/tun[", b"inbound/mixed[", b"outbound/")
+sev_toks = (b"WARN", b"ERROR", b"FATAL", b"panic:", b"goroutine ")
+out_alive = True
+np_count = 0
+
+def emit(buf):
+    global out_alive
+    try:
+        os.write(log_fd, buf)
+    except OSError:
+        pass
+    if out_alive:
+        try:
+            os.write(1, buf)
+        except BrokenPipeError:
+            out_alive = False
+        except OSError:
+            pass
+
+def flush_np_summary(suffix=b""):
+    global np_count
+    if np_count > 1 and np_count % 500 != 0:
+        emit(b"WARN inbound/tun: suppressed %d consecutive read tun: not pollable errors%s\n" % (np_count - 1, suffix))
+    np_count = 0
+
+stdin_read = sys.stdin.buffer.readline
+try:
+    while True:
+        raw = stdin_read()
+        if not raw:
+            break
+        clean = ansi_re.sub(b"", raw)
+        if b"read tun: not pollable" in clean:
+            np_count += 1
+            if np_count == 1:
+                emit(raw)
+            elif np_count % 500 == 0:
+                emit(b"WARN inbound/tun: suppressed %d consecutive read tun: not pollable errors (total %d)\n" % (np_count - 1, np_count))
+            continue
+        if np_count:
+            flush_np_summary(b" before recovery")
+        if b"dns: " in clean:
+            if b" OPT " in clean:
+                continue
+            emit(raw)
+            continue
+        if any(t in clean for t in sev_toks):
+            emit(raw)
+            continue
+        if (b"INFO" in clean and any(t in clean for t in chat_toks)) or b"[Tracker]" in clean:
+            continue
+        emit(raw)
+finally:
+    if np_count:
+        flush_np_summary()
+    try:
+        os.close(log_fd)
+    except OSError:
+        pass
+' /var/log/pbox-core.log) 2>&1
 fi
 
 if [[ "$cmd" = check ]]; then

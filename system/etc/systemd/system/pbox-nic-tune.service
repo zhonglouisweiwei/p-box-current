@@ -1,0 +1,13 @@
+[Unit]
+Description=Tune P-BOX physical default-route NIC redirects and vmxnet3 ring buffers
+After=network-online.target systemd-sysctl.service
+Wants=network-online.target
+Before=p-box.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/bash -ceu 'phys=(); seen=" "; while read -r iface dest gw flags _; do [[ "$$iface" == "Iface" || "$$dest" != "00000000" || "$$gw" == "00000000" ]] && continue; (( (16#$$flags & 2) == 0 )) && continue; [[ "$$iface" =~ ^(lo|p-box|tun|utun|tap|wg|docker|virbr|veth|br-) ]] && continue; [[ "$$iface" =~ ^[A-Za-z0-9_.-]+$$ && -e "/sys/class/net/$$iface/device" ]] || continue; [[ "$$seen" == *" $$iface "* ]] || { phys+=("$$iface"); seen+="$$iface "; }; done < /proc/net/route; if (( $${#phys[@]} != 1 )); then exit 0; fi; nic="$${phys[0]}"; sysctl -w "net.ipv4.conf.$${nic}.send_redirects=0" "net.ipv4.conf.$${nic}.accept_redirects=0" >/dev/null; command -v ethtool >/dev/null 2>&1 || exit 0; ethtool -i "$$nic" 2>/dev/null | grep -q "driver: vmxnet3" || exit 0; sec=""; max_rx=0; max_tx=0; cur_rx=0; cur_tx=0; while IFS=: read -r key val; do case "$$key" in "Pre-set maximums"*) sec="max" ;; "Current hardware settings"*) sec="cur" ;; "RX") v="$${val//[[:space:]]/}"; [[ "$$v" =~ ^[0-9]+$$ ]] && { [[ "$$sec" == "max" ]] && max_rx="$$v"; [[ "$$sec" == "cur" ]] && cur_rx="$$v"; } ;; "TX") v="$${val//[[:space:]]/}"; [[ "$$v" =~ ^[0-9]+$$ ]] && { [[ "$$sec" == "max" ]] && max_tx="$$v"; [[ "$$sec" == "cur" ]] && cur_tx="$$v"; } ;; esac; done < <(ethtool -g "$$nic" 2>/dev/null || true); args=(); (( cur_rx > 0 && cur_rx < 2048 && max_rx >= 2048 )) && args+=(rx 2048); (( cur_tx > 0 && cur_tx < 1024 && max_tx >= 1024 )) && args+=(tx 1024); if (( $${#args[@]} > 0 )); then ethtool -G "$$nic" "$${args[@]}"; fi'
+
+[Install]
+WantedBy=multi-user.target
