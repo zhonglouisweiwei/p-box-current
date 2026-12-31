@@ -373,6 +373,15 @@ def _collect_safe_remote_desktop_rulesets(cfg):
     return found
 
 
+def _is_gstatic_dns_proxy_rule(rule):
+    return (
+        isinstance(rule, dict)
+        and rule.get("server") == "dns-proxy"
+        and rule.get("domain_suffix") == ["gstatic.com"]
+        and not (set(rule.keys()) - {"domain_suffix", "server", "action"})
+    )
+
+
 def _is_domestic_dns_align_rule(rule, allowed_rulesets=None):
     if not (isinstance(rule, dict) and rule.get("server") == "dns-cn"):
         return False
@@ -476,17 +485,31 @@ def apply_dns_optimizations(cfg):
         if not (
             _is_predefined_resolver_noerror(r)
             or _is_predefined_private_nxdomain(r)
+            or _is_gstatic_dns_proxy_rule(r)
             or _is_domestic_dns_align_rule(r, extra_rd_rs)
         )
     ]
 
-    # B4: insert domestic DNS alignment rule before geosite-geolocation-!cn (only existing rule_sets)
+    # B3/B4: ensure gstatic.com resolves clean overseas IPs via dns-proxy before geosite-cn's stale google@cn entries
     defined_rulesets = {
         rs.get("tag")
         for rs in ((cfg.get("route") or {}).get("rule_set") or [])
         if isinstance(rs, dict) and rs.get("tag")
     }
     server_tags = {s.get("tag") for s in (dns.get("servers") or []) if isinstance(s, dict) and s.get("tag")}
+    if "dns-proxy" in server_tags and "geosite-google" in defined_rulesets:
+        gstatic_rule = {"domain_suffix": ["gstatic.com"], "server": "dns-proxy"}
+        cn_pos = None
+        for idx, r in enumerate(rules):
+            if isinstance(r, dict) and _rule_has_ruleset(r, "geosite-cn"):
+                cn_pos = idx
+                break
+        if cn_pos is not None:
+            rules.insert(cn_pos, gstatic_rule)
+        else:
+            rules.insert(0, gstatic_rule)
+
+    # B4: insert domestic DNS alignment rule before geosite-geolocation-!cn (only existing rule_sets)
     active_cn_rs = [t for t in DOMESTIC_DNS_CANDIDATE_RULESETS if t in defined_rulesets]
     for rd_tag in extra_rd_rs:
         if rd_tag in defined_rulesets and rd_tag not in active_cn_rs:

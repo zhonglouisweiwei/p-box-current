@@ -482,7 +482,7 @@ f052f26c89302d28cb46da6968287b12e6c6ae122fb9bdd0be498013abffe401  system/etc/sys
 1154f702151f7711fd94db1e12eff9751bcf394809024f70e65060d35dcbfd60  system/etc/systemd/system/pbox-panel-ingress.service
 2e92365ead07aec6aa98f3d66f053327b49c7163a8d89baad2bbc59d9fe59a9d  system/etc/systemd/system/pbox-version-mock.service
 a43af7061223d40c660cba651c1c0217a8902764a0ae1768f69cdd88357e3ef7  system/usr/local/bin/pbox-sync-update
-74444ee1f953d4e6fab0d9c3539c69fcf87a1e0314000dbda2cd23eba9ffaee7  system/usr/local/sbin/pbox-cfg-translate.py
+2beb9e4a0afd1fda1e498616393bf97a379bc29629df395e02e2f0eb2011ee16  system/usr/local/sbin/pbox-cfg-translate.py
 d78018cf8daf6fe24bf47dcf70b1b51f1b8252cf241d22126d034486a749ecdb  system/usr/local/sbin/pbox-core-gateway.py
 ce451fa5da2aff029b9fac756a455611e29aba5bc5c91fa5e376f559b6f6513a  system/usr/local/sbin/pbox-core-update.py
 72f7dcf6ed194ec7d634ca382cbf10c60a05cc6d0cfc34e0d2f14b4f2e594295  system/usr/local/sbin/pbox-guard.py
