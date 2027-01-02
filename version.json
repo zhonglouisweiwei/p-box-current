@@ -6,8 +6,8 @@
   "tag": "v3.2.9",
   "published_at": "2027-01-02T13:54:06+08:00",
   "download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.9/p-box-3.2.9-linux-amd64.tar.gz",
-  "sha256": "e155af293f9be6b4015b3e84b783e201d5d2d6a4ac1530b6cc2ae73147cfc11c",
-  "file_size": 72791595,
+  "sha256": "849127a501192e366b9a9eb044677c0a42b602c37108244f3185431e2ce4d499",
+  "file_size": 72611077,
   "sync_script_url": "https://raw.githubusercontent.com/zhonglouisweiwei/p-box-current/main/sync-pbox.sh",
   "sync_script_sha256": "ad203e30b8cf9cfde02b756edc333e64b52945c5db177f8387b106ccb43145f4",
   "release_notes": "P-BOX v3.2.9 社区维护版：\n1. 根除路由层 DNS 解包红色错误刷屏：在 pbox-cfg-translate.py 中移除无端口限制的 protocol=dns hijack-dns 并强制所有 hijack-dns / dns-out 规则严格约束于 port 53（由首条 port 53 -> hijack-dns 在 300ms 嗅探前统一拦截标准 DNS，彻底消除长连接非 53 端口 UDP 流量误入 DNS 解析器触发的 bad question name / bad rdata / buffer size too small 报错）；\n2. 修复 Cloudflare 账号用量同步 EOF 与 AI XTLS-Vision UDP/443 拒绝报错：新增可配置 CLOUDFLARE_API_OUTBOUND（默认 direct，联动注入 api.cloudflare.com 路由与 dns-cn/dns-proxy 解析规则），避免后台 10 秒 GetAccountAnalytics GraphQL 轮询经 Cloudflare Worker 节点触发 EOF 及消耗每日约 8,640 次 Worker 请求；将精准 UDP:443 QUIC 拒绝规则扩展至 ChatGPT / OpenAI / Claude / Anthropic / Gemini 与 googlevideo.com 并前置到 AI/Google/YouTube 代理规则前，引导客户端平滑走 TCP HTTP/2；\n3. 核心包装层 ANSI 剥离、后端日志致命级分层与前端 LogsPage 优化：加固 sing-box 临时配置 /run -> /tmp 权限安全回退；在流式日志过滤器落盘前剥离全部 ANSI 转义码，保持 /var/log/pbox-core.log 及 :9090 DNS 统计 100% 完整，同时仅向父进程 stdout（面板后端日志 300 条缓冲池）转发核心致命生命周期/配置/端口监听错误；同步更新前端 LogsPage 剥离 ANSI 控制码并将 [SingBox Outbounds] / INFO 等状态行渲染为中性蓝色信息样式，静默本地守护 HTTP 断连 BrokenPipeError / ConnectionResetError；\n4. 升级数据库脏状态自愈：在 pbox-self-upgrade.py 与 sync-pbox.sh 中新增幂等 SQLite 清理器，自动清除 node_health 与 delay_cache 中残留的历史满盘 ENOSPC、Permission denied 及孤儿节点记录，并清理 proxy_mode_switch_log 中超过 1 小时的陈旧 pending 记录。",
@@ -15,8 +15,8 @@
     {
       "name": "p-box-3.2.9-linux-amd64.tar.gz",
       "browser_download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.9/p-box-3.2.9-linux-amd64.tar.gz",
-      "size": 72791595,
-      "sha256": "e155af293f9be6b4015b3e84b783e201d5d2d6a4ac1530b6cc2ae73147cfc11c"
+      "size": 72611077,
+      "sha256": "849127a501192e366b9a9eb044677c0a42b602c37108244f3185431e2ce4d499"
     },
     {
       "name": "sync-pbox.sh",

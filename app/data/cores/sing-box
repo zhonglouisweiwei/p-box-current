@@ -149,14 +149,16 @@ try:
         if b"dns: " in clean:
             if b" OPT " in clean:
                 continue
-            emit(clean)
+            emit(clean, forward_stdout=False)
             continue
         if any(t in clean for t in sev_toks):
             emit(clean, forward_stdout=is_critical_stdout(clean))
             continue
         if (b"INFO" in clean and any(t in clean for t in chat_toks)) or b"[Tracker]" in clean:
             continue
-        emit(clean, forward_stdout=is_critical_stdout(clean))
+        # CRITICAL: Forward non-chatter lifecycle INFO lines (e.g. "sing-box started", "clash-api: restful api listening")
+        # to Go p-box stdout so its 30s core startup detector immediately confirms startup!
+        emit(clean, forward_stdout=True)
 finally:
     if np_count:
         flush_np_summary()
