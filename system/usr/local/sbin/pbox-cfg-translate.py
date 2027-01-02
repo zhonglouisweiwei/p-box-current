@@ -5,8 +5,11 @@ All transformations are 100% idempotent across repeated passes:
   * A2: set tls.alpn=["http/1.1"] on WS+TLS outbounds lacking explicit ALPN;
         set default="proxy-main" on selector "proxy" when present and unset;
         in 1.13+ mode rebuild failover -> urltest strictly from upstream whitelist
-  * B1: insert surgical UDP:443 QUIC googlevideo.com reject before media-proxy/youtube
-  * B2: route.rules sniff timeout 300ms (port-53 hijack-dns -> sniff -> protocol=dns);
+  * B1: insert surgical UDP:443 QUIC reject for googlevideo.com and AI domains
+        before AI/Google/YouTube proxy rules to avoid XTLS-Vision UDP:443 errors
+  * B2: route.rules sniff timeout 300ms (port-53 hijack-dns -> sniff, with unported
+        protocol=dns hijack removed so non-53 UDP flows never hit DNS wire unpack);
+        route api.cloudflare.com via CLOUDFLARE_API_OUTBOUND + matching DNS rule;
         preserve legacy 1.12 inbound sniff/sniff_override_destination (300ms) for CF Worker
         compatibility while binding steam-cdn-direct to dns-steam-cn, and strip deprecated
         inbound sniff fields in 1.13+ mode
@@ -27,9 +30,12 @@ import sys
 MAIN_CONFIG_PATH = "/opt/p-box/data/configs/singbox-config.json"
 HEALTH_URL = "https://www.cloudflare.com/cdn-cgi/trace"
 
-# Feature flags exposed for sandbox verification (impl_w2 / impl_w4)
+# Feature flags exposed for sandbox verification & release tuning
 REMOVE_INBOUND_SNIFF_OVERRIDE = False
 STEER_DNS_PROXY_TO_AI_GROUP = os.environ.get("PBOX_STEER_DNS_PROXY_TO_AI", "").strip().lower() in ("1", "true", "yes")
+CLOUDFLARE_API_OUTBOUND = "direct"
+CLOUDFLARE_API_DOMAINS = ("api.cloudflare.com",)
+SET_LOG_DISABLE_COLOR = False
 TUN_IN_MTU = 1500
 DNS_IN_NETWORK = ("tcp", "udp")
 MIN_DNS_CACHE_CAPACITY = 4096
@@ -51,14 +57,47 @@ URLTEST_WHITELIST_KEYS = (
     "interrupt_exist_connections",
 )
 
-YOUTUBE_QUIC_REJECT_RULE = {
+SURGICAL_QUIC_REJECT_SUFFIXES = (
+    "googlevideo.com",
+    "chatgpt.com",
+    "openai.com",
+    "oaistatic.com",
+    "oaiusercontent.com",
+    "claude.ai",
+    "anthropic.com",
+    "gemini.google.com",
+    "generativelanguage.googleapis.com",
+)
+
+SURGICAL_QUIC_REJECT_RULE = {
     "inbound": ["tun-in", "mixed-in"],
     "network": "udp",
     "port": 443,
     "protocol": "quic",
-    "domain_suffix": ["googlevideo.com"],
+    "domain_suffix": list(SURGICAL_QUIC_REJECT_SUFFIXES),
     "action": "reject",
 }
+
+QUIC_REJECT_TARGET_OUTBOUNDS = frozenset({
+    "ai-proxy",
+    "gemini-proxy",
+    "google-proxy",
+    "media-proxy",
+    "proxy",
+    "proxy-main",
+    "overseas-proxy",
+})
+
+QUIC_REJECT_TARGET_RULESETS = (
+    "geosite-openai",
+    "geosite-anthropic",
+    "geosite-google-gemini",
+    "geosite-category-ai-!cn",
+    "geosite-category-ai-chat-!cn",
+    "geosite-google",
+    "geosite-youtube",
+    "geosite-geolocation-!cn",
+)
 
 POLLUTED_AUTO_DOMAINS = frozenset({
     "www.gstatic.com",
@@ -373,6 +412,32 @@ def _collect_safe_remote_desktop_rulesets(cfg):
     return found
 
 
+def _has_outbound_tag(cfg, tag):
+    return bool(tag) and any(
+        isinstance(ob, dict) and ob.get("tag") == tag
+        for ob in (cfg.get("outbounds") or [])
+    )
+
+
+def apply_log_settings(cfg):
+    if not SET_LOG_DISABLE_COLOR or not isinstance(cfg, dict):
+        return
+    log_cfg = cfg.get("log")
+    if not isinstance(log_cfg, dict):
+        cfg["log"] = {"disable_color": True}
+    else:
+        log_cfg["disable_color"] = True
+
+
+def _is_cloudflare_api_dns_rule(rule):
+    return (
+        isinstance(rule, dict)
+        and rule.get("domain") == list(CLOUDFLARE_API_DOMAINS)
+        and rule.get("server") in ("dns-cn", "dns-proxy")
+        and not (set(rule.keys()) - {"domain", "server", "action"})
+    )
+
+
 def _is_gstatic_dns_proxy_rule(rule):
     return (
         isinstance(rule, dict)
@@ -485,6 +550,7 @@ def apply_dns_optimizations(cfg):
         if not (
             _is_predefined_resolver_noerror(r)
             or _is_predefined_private_nxdomain(r)
+            or _is_cloudflare_api_dns_rule(r)
             or _is_gstatic_dns_proxy_rule(r)
             or _is_domestic_dns_align_rule(r, extra_rd_rs)
         )
@@ -497,6 +563,26 @@ def apply_dns_optimizations(cfg):
         if isinstance(rs, dict) and rs.get("tag")
     }
     server_tags = {s.get("tag") for s in (dns.get("servers") or []) if isinstance(s, dict) and s.get("tag")}
+
+    # Route api.cloudflare.com DNS consistently with CLOUDFLARE_API_OUTBOUND before general ruleset/fakeip rules
+    cf_api_ob = (CLOUDFLARE_API_OUTBOUND or "").strip()
+    if _has_outbound_tag(cfg, cf_api_ob):
+        cf_dns_srv = "dns-cn" if cf_api_ob == "direct" else "dns-proxy"
+        if cf_dns_srv in server_tags:
+            cf_dns_pos = 0
+            for idx, r in enumerate(rules):
+                if not isinstance(r, dict):
+                    continue
+                if (
+                    r.get("server") in ("dns-local", "dns-steam-api", "dns-steam-cn")
+                    or "clash_mode" in r
+                    or "outbound" in r
+                ):
+                    cf_dns_pos = idx + 1
+            rules.insert(cf_dns_pos, {
+                "domain": list(CLOUDFLARE_API_DOMAINS),
+                "server": cf_dns_srv,
+            })
     if "dns-proxy" in server_tags and "geosite-google" in defined_rulesets:
         gstatic_rule = {"domain_suffix": ["gstatic.com"], "server": "dns-proxy"}
         cn_pos = None
@@ -554,21 +640,25 @@ def apply_dns_optimizations(cfg):
                     srv["detour"] = "ai-proxy"
 
 
+def _is_dns_hijack_action(rule):
+    return isinstance(rule, dict) and (rule.get("action") == "hijack-dns" or rule.get("outbound") == "dns-out")
+
+
 def _is_port53_hijack_dns(rule):
     return (
-        isinstance(rule, dict)
-        and rule.get("action") == "hijack-dns"
-        and rule.get("port") == 53
-        and "protocol" not in rule
+        _is_dns_hijack_action(rule)
+        and rule.get("port") in (53, [53])
+        and not (set(rule.keys()) - {"port", "protocol", "action", "outbound"})
     )
 
 
 def _is_proto_dns_hijack(rule):
     return (
-        isinstance(rule, dict)
-        and rule.get("action") == "hijack-dns"
-        and rule.get("protocol") == "dns"
+        _is_dns_hijack_action(rule)
+        and rule.get("protocol") in ("dns", ["dns"])
         and "port" not in rule
+        and "port_range" not in rule
+        and not (set(rule.keys()) - {"protocol", "inbound", "action", "outbound"})
     )
 
 
@@ -579,15 +669,40 @@ def _is_main_sniff_rule(rule):
     return inb is None or inb == ["tun-in", "mixed-in"] or set(inb if isinstance(inb, list) else []) == {"tun-in", "mixed-in"}
 
 
-def _is_youtube_quic_reject_rule(rule):
+def _is_cloudflare_api_route_rule(rule):
     return (
+        isinstance(rule, dict)
+        and rule.get("domain") == list(CLOUDFLARE_API_DOMAINS)
+        and isinstance(rule.get("outbound"), str)
+        and not (set(rule.keys()) - {"domain", "outbound", "action"})
+    )
+
+
+def _is_surgical_quic_reject_rule(rule):
+    if not (
         isinstance(rule, dict)
         and rule.get("action") == "reject"
         and rule.get("protocol") == "quic"
         and rule.get("network") == "udp"
         and rule.get("port") == 443
-        and rule.get("domain_suffix") == ["googlevideo.com"]
-    )
+    ):
+        return False
+    ds = rule.get("domain_suffix")
+    return isinstance(ds, list) and bool(ds) and set(ds) <= set(SURGICAL_QUIC_REJECT_SUFFIXES)
+
+
+def _is_route_preamble_rule(rule):
+    if not isinstance(rule, dict):
+        return False
+    if rule.get("action") in ("hijack-dns", "sniff", "resolve"):
+        return True
+    if "clash_mode" in rule or rule.get("ip_is_private") is True:
+        return True
+    if _rule_has_ruleset(rule, "geosite-private") or _rule_has_ruleset(rule, "geoip-private"):
+        return True
+    if rule.get("outbound") == "direct" and set(rule.keys()) <= {"domain", "outbound", "action"}:
+        return True
+    return False
 
 
 def apply_inbound_and_route_optimizations(cfg, legacy_mode=False):
@@ -630,66 +745,69 @@ def apply_inbound_and_route_optimizations(cfg, legacy_mode=False):
             if cleaned:
                 r["domain"] = cleaned
 
-    # B2: normalize route.rules sniff timeout to 300ms and order port-53 hijack -> sniff -> protocol=dns hijack
+    # B2: enforce port-53-only DNS hijack -> 300ms sniff, eliminating unported protocol=dns unpack errors
     sniff_rule = {"inbound": ["tun-in", "mixed-in"], "action": "sniff", "timeout": "300ms"}
-    head_slice = rules[:4]
-    has_p53 = any(_is_port53_hijack_dns(r) for r in head_slice)
-    has_pdns = any(_is_proto_dns_hijack(r) for r in head_slice)
-    has_sniff_head = any(_is_main_sniff_rule(r) for r in head_slice)
+    cleaned_rules = []
+    for r in rules:
+        if (
+            _is_port53_hijack_dns(r)
+            or _is_proto_dns_hijack(r)
+            or _is_main_sniff_rule(r)
+            or _is_cloudflare_api_route_rule(r)
+            or _is_surgical_quic_reject_rule(r)
+        ):
+            continue
+        if _is_dns_hijack_action(r):
+            r = dict(r)
+            if "port" not in r and "port_range" not in r:
+                r["port"] = 53
+            if r.get("protocol") in ("dns", ["dns"]):
+                r.pop("protocol", None)
+        cleaned_rules.append(r)
 
-    if has_p53 and has_pdns:
-        rest = []
-        removed_p53 = False
-        removed_pdns = False
-        removed_sniff = False
-        for r in rules:
-            if not removed_p53 and _is_port53_hijack_dns(r):
-                removed_p53 = True
-                continue
-            if not removed_pdns and _is_proto_dns_hijack(r):
-                removed_pdns = True
-                continue
-            if not removed_sniff and _is_main_sniff_rule(r):
-                removed_sniff = True
-                continue
-            rest.append(r)
-        rules = [
-            {"port": 53, "action": "hijack-dns"},
-            dict(sniff_rule),
-            {"protocol": "dns", "action": "hijack-dns"},
-        ] + rest
-    elif has_sniff_head or any(_is_main_sniff_rule(r) for r in rules):
-        updated_sniff = False
-        new_rules = []
-        for r in rules:
-            if not updated_sniff and _is_main_sniff_rule(r):
-                new_rules.append(dict(sniff_rule))
-                updated_sniff = True
+    rules = [
+        {"port": 53, "action": "hijack-dns"},
+        dict(sniff_rule),
+    ] + cleaned_rules
+
+    # Route api.cloudflare.com explicitly to CLOUDFLARE_API_OUTBOUND before general proxy rules
+    cf_api_ob = (CLOUDFLARE_API_OUTBOUND or "").strip()
+    if _has_outbound_tag(cfg, cf_api_ob):
+        cf_pos = 2
+        for idx, r in enumerate(rules):
+            if _is_route_preamble_rule(r):
+                cf_pos = idx + 1
             else:
-                new_rules.append(r)
-        rules = new_rules
-    else:
-        insert_at = 1 if (rules and _is_port53_hijack_dns(rules[0])) else 0
-        rules.insert(insert_at, dict(sniff_rule))
+                break
+        rules.insert(cf_pos, {
+            "domain": list(CLOUDFLARE_API_DOMAINS),
+            "outbound": cf_api_ob,
+        })
 
-    # B1: surgical single YouTube/googlevideo QUIC UDP:443 reject immediately before first media-proxy / geosite-youtube rule
-    rules = [r for r in rules if not _is_youtube_quic_reject_rule(r)]
-    yt_idx = None
+    # B1: surgical QUIC UDP:443 reject for googlevideo.com + AI domains before first AI/Google/YouTube/general proxy rule
+    q_idx = None
     for idx, r in enumerate(rules):
         if not isinstance(r, dict):
             continue
-        if r.get("outbound") == "media-proxy" or _rule_has_ruleset(r, "geosite-youtube"):
-            yt_idx = idx
+        if r.get("outbound") in QUIC_REJECT_TARGET_OUTBOUNDS or any(
+            _rule_has_ruleset(r, tag) for tag in QUIC_REJECT_TARGET_RULESETS
+        ):
+            q_idx = idx
             break
-    if yt_idx is not None:
-        rules.insert(yt_idx, {
-            "inbound": list(YOUTUBE_QUIC_REJECT_RULE["inbound"]),
-            "network": YOUTUBE_QUIC_REJECT_RULE["network"],
-            "port": YOUTUBE_QUIC_REJECT_RULE["port"],
-            "protocol": YOUTUBE_QUIC_REJECT_RULE["protocol"],
-            "domain_suffix": list(YOUTUBE_QUIC_REJECT_RULE["domain_suffix"]),
-            "action": YOUTUBE_QUIC_REJECT_RULE["action"],
-        })
+    quic_rule_copy = {
+        "inbound": list(SURGICAL_QUIC_REJECT_RULE["inbound"]),
+        "network": SURGICAL_QUIC_REJECT_RULE["network"],
+        "port": SURGICAL_QUIC_REJECT_RULE["port"],
+        "protocol": SURGICAL_QUIC_REJECT_RULE["protocol"],
+        "domain_suffix": list(SURGICAL_QUIC_REJECT_RULE["domain_suffix"]),
+        "action": SURGICAL_QUIC_REJECT_RULE["action"],
+    }
+    if q_idx is not None:
+        rules.insert(q_idx, quic_rule_copy)
+    elif any(_has_outbound_tag(cfg, t) for t in ("ai-proxy", "gemini-proxy", "media-proxy", "google-proxy")) or (
+        route.get("final") in QUIC_REJECT_TARGET_OUTBOUNDS
+    ):
+        rules.append(quic_rule_copy)
 
     route["rules"] = rules
 
@@ -746,6 +864,7 @@ def main(src, dst):
     cfg["outbounds"] = normalized_outbounds
 
     if is_main:
+        apply_log_settings(cfg)
         apply_dns_optimizations(cfg)
         apply_inbound_and_route_optimizations(cfg, legacy_mode=False)
         apply_clash_api_gateway_port(cfg)
@@ -762,6 +881,7 @@ def legacy(src, dst):
 
     apply_outbound_ws_alpn_and_proxy_default(cfg.get("outbounds"))
     if is_main_appliance_config(src, cfg):
+        apply_log_settings(cfg)
         apply_dns_optimizations(cfg)
         apply_inbound_and_route_optimizations(cfg, legacy_mode=True)
         apply_clash_api_gateway_port(cfg)

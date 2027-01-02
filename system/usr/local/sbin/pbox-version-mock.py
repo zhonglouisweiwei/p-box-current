@@ -36,6 +36,7 @@ import shutil
 import socket
 import sqlite3
 import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -77,7 +78,7 @@ PBOX_BIN = "/opt/p-box/p-box"
 RULESETS_DIR = "/opt/p-box/data/singbox/rulesets"
 LEGACY_RULESET_DIR = "/opt/p-box/data/singbox/ruleset"
 PANEL_BACKEND = "http://127.0.0.1:8383"
-DEFAULT_PBOX_VERSION = "3.2.8"
+DEFAULT_PBOX_VERSION = "3.2.9"
 
 UPSTREAM_CONF = "/etc/pbox-upstream.conf"
 CORE_UPDATE_CONF = "/etc/pbox-core-update.conf"
@@ -128,7 +129,7 @@ GEO_FILES_META = [
     ("GeoLite2-ASN.mmdb", "ASN Autonomous System Database", 100_000),
 ]
 
-UA = "P-BOX-Sidecar/3.2.8"
+UA = "P-BOX-Sidecar/3.2.9"
 LOCAL_NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 LOCAL_7890_PROXY = urllib.request.build_opener(
     urllib.request.ProxyHandler({"http": "http://127.0.0.1:7890", "https": "http://127.0.0.1:7890"})
@@ -861,7 +862,7 @@ def fetch_upstream_pbox_version(force=False, proxy_override=None, strict=False):
     ]
     candidates = build_candidate_urls(base_urls, proxy_prefix)
     openers = get_openers()
-    local_tuple = parse_semver(installed_ver) or (3, 2, 8)
+    local_tuple = parse_semver(installed_ver) or (3, 2, 9)
 
     fetched = None
     last_err = ""
@@ -2254,14 +2255,45 @@ def run_mihomo_update_all_worker(items, proxy_prefix):
 # HTTP Handler
 # ==============================================================================
 
-class Handler(BaseHTTPRequestHandler):
+BENIGN_DISCONNECT_ERRORS = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
+
+
+class QuietHTTPRequestHandler(BaseHTTPRequestHandler):
+    def finish(self):
+        try:
+            super().finish()
+        except BENIGN_DISCONNECT_ERRORS:
+            pass
+
+    def handle(self):
+        try:
+            super().handle()
+        except BENIGN_DISCONNECT_ERRORS:
+            pass
+
+
+class QuietThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, BENIGN_DISCONNECT_ERRORS):
+            return
+        super().handle_error(request, client_address)
+
+
+class Handler(QuietHTTPRequestHandler):
     def send_json(self, code, payload):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except BENIGN_DISCONNECT_ERRORS:
+            pass
 
     def read_json_body(self):
         length = int(self.headers.get("Content-Length") or 0)
@@ -2631,14 +2663,17 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-class LoopbackBridgeHandler(BaseHTTPRequestHandler):
+class LoopbackBridgeHandler(QuietHTTPRequestHandler):
     def send_json(self, code, payload):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except BENIGN_DISCONNECT_ERRORS:
+            pass
 
     def do_GET(self):
         if not is_strict_loopback_request(self):
@@ -2660,11 +2695,14 @@ class LoopbackBridgeHandler(BaseHTTPRequestHandler):
         path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path).rstrip("/")
         if path == "/api/proxy/apply":
             status, raw, ctype = forward_loopback_proxy_apply()
-            self.send_response(status)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(raw)))
-            self.end_headers()
-            self.wfile.write(raw)
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+            except BENIGN_DISCONNECT_ERRORS:
+                pass
             return
         self.send_json(404, {"error": "Not found"})
 
@@ -2836,7 +2874,7 @@ def scheduled_scan_apply_watcher():
 
 
 if __name__ == "__main__":
-    bridge_srv = ThreadingHTTPServer(("127.0.0.1", 8666), LoopbackBridgeHandler)
+    bridge_srv = QuietThreadingHTTPServer(("127.0.0.1", 8666), LoopbackBridgeHandler)
     threading.Thread(target=bridge_srv.serve_forever, daemon=True).start()
     threading.Thread(target=scheduled_scan_apply_watcher, daemon=True).start()
-    ThreadingHTTPServer(("127.0.0.1", 8099), Handler).serve_forever()
+    QuietThreadingHTTPServer(("127.0.0.1", 8099), Handler).serve_forever()

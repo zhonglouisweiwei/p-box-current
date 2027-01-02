@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # PBOX_SYNC_SCRIPT_V1
 # ==============================================================================
-# P-BOX v3.2.8 一键无损同步升级脚本 (保留全部节点/订阅/密码/分流配置)
+# P-BOX v3.2.9 一键无损同步升级脚本 (保留全部节点/订阅/密码/分流配置)
 # One-Click Non-Destructive SSH Upgrade & Synchronization Script
 # ==============================================================================
 
 # ====== [仓库配置 / Repository Config] ======
 GITHUB_REPO="${PBOX_GITHUB_REPO:-zhonglouisweiwei/p-box-current}"
 GITHUB_BRANCH="${PBOX_GITHUB_BRANCH:-main}"
-TARGET_VERSION="3.2.8"
+TARGET_VERSION="3.2.9"
 # ==============================================================================
 
 set -euo pipefail
@@ -856,7 +856,7 @@ fi
 log_ok "Docker / 虚拟机 / VPN 后台服务与自启配置已退役对齐 (VPN 数据状态: ${VPN_RETIRE_NOTE})"
 
 MIGRATION_SUMMARY="$(python3 - <<'PY'
-import json, sqlite3
+import datetime, json, re, sqlite3
 
 db_path = "/opt/p-box/data/db/p-box.db"
 conn = sqlite3.connect(db_path, timeout=20)
@@ -993,6 +993,96 @@ for cpath in cdn_targets:
         pass
 if cdn_files_updated > 0:
     changes.append(f"migrated testingcf->fastly in {cdn_files_updated} template/yaml files")
+
+# 7. 幂等清理 node_health / delay_cache 中残留的 ENOSPC / Permission denied / 孤儿节点记录，以及超过 1 小时的 pending 切换日志
+def _is_pending_switch_stale(raw_ts, cutoff_utc):
+    s = str(raw_ts or "").strip()
+    if not s:
+        return True
+    norm = s.replace(" ", "T", 1)
+    if norm.endswith(("Z", "z")):
+        norm = norm[:-1] + "+00:00"
+    norm = re.sub(r"(\.\d{6})\d+", r"\1", norm)
+    try:
+        dt = datetime.datetime.fromisoformat(norm)
+        dt = dt.replace(tzinfo=datetime.timezone.utc) if dt.tzinfo is None else dt.astimezone(datetime.timezone.utc)
+        return dt <= cutoff_utc
+    except ValueError:
+        return False
+
+has_node_tables = ("manual_nodes" in tables) or ("subscription_nodes" in tables)
+valid_ids, valid_names, name_to_ids = set(), set(), {}
+for tbl in ("manual_nodes", "subscription_nodes"):
+    if tbl not in tables:
+        continue
+    tcols = {r[1] for r in cur.execute(f"PRAGMA table_info({tbl})")}
+    scols = [c for c in ("id", "name", "protocol_node_name") if c in tcols]
+    if not scols:
+        continue
+    for row in cur.execute(f"SELECT {', '.join(scols)} FROM {tbl}").fetchall():
+        rec = dict(zip(scols, row))
+        nid = str(rec.get("id") or "").strip()
+        nname = str(rec.get("name") or "").strip()
+        pname = str(rec.get("protocol_node_name") or "").strip()
+        if nid:
+            valid_ids.add(nid)
+        for nm in (nname, pname):
+            if nm:
+                valid_names.add(nm)
+                if nid:
+                    name_to_ids.setdefault(nm, set()).add(nid)
+valid_all = valid_ids | valid_names
+tainted_keys = set()
+
+if "node_health" in tables:
+    nh_cols = {r[1] for r in cur.execute("PRAGMA table_info(node_health)")}
+    nh_key = "node_name" if "node_name" in nh_cols else ("node_id" if "node_id" in nh_cols else "")
+    if nh_key:
+        sel = f"SELECT {nh_key}, COALESCE(error_msg, '') FROM node_health" if "error_msg" in nh_cols else f"SELECT {nh_key}, '' FROM node_health"
+        nh_del = []
+        for k_val, err_val in cur.execute(sel).fetchall():
+            k_str = str(k_val or "")
+            err_low = str(err_val or "").lower()
+            stale_err = ("no space left on device" in err_low or "permission denied" in err_low or "/run/.pbox-singbox-config" in err_low)
+            orphan = has_node_tables and (k_str not in valid_all)
+            if stale_err:
+                tainted_keys.add(k_str)
+                tainted_keys.update(name_to_ids.get(k_str, ()))
+            if stale_err or orphan:
+                nh_del.append((k_val,))
+        if nh_del:
+            cur.executemany(f"DELETE FROM node_health WHERE {nh_key} = ?", nh_del)
+            changes.append(f"purged {len(nh_del)} stale/orphan node_health rows")
+
+if "delay_cache" in tables:
+    dc_cols = {r[1] for r in cur.execute("PRAGMA table_info(delay_cache)")}
+    dc_key = "node_id" if "node_id" in dc_cols else ("node_name" if "node_name" in dc_cols else "")
+    if dc_key:
+        sel = f"SELECT {dc_key}, COALESCE(error_msg, '') FROM delay_cache" if "error_msg" in dc_cols else f"SELECT {dc_key}, '' FROM delay_cache"
+        dc_del = []
+        for k_val, err_val in cur.execute(sel).fetchall():
+            k_str = str(k_val or "")
+            err_low = str(err_val or "").lower()
+            stale_err = (k_str in tainted_keys or "no space left on device" in err_low or "permission denied" in err_low or "/run/.pbox-singbox-config" in err_low)
+            orphan = has_node_tables and (k_str not in valid_all)
+            if stale_err or orphan:
+                dc_del.append((k_val,))
+        if dc_del:
+            cur.executemany(f"DELETE FROM delay_cache WHERE {dc_key} = ?", dc_del)
+            changes.append(f"purged {len(dc_del)} stale/orphan delay_cache rows")
+
+if "proxy_mode_switch_log" in tables:
+    sw_cols = {r[1] for r in cur.execute("PRAGMA table_info(proxy_mode_switch_log)")}
+    if {"id", "status", "requested_at"} <= sw_cols:
+        cutoff_utc = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1)
+        sw_del = [
+            (rid,)
+            for rid, req_at in cur.execute("SELECT id, requested_at FROM proxy_mode_switch_log WHERE status = 'pending'").fetchall()
+            if _is_pending_switch_stale(req_at, cutoff_utc)
+        ]
+        if sw_del:
+            cur.executemany("DELETE FROM proxy_mode_switch_log WHERE id = ?", sw_del)
+            changes.append(f"cleared {len(sw_del)} stale pending switch logs")
 
 subs_cnt = cur.execute("SELECT COUNT(*) FROM subscriptions").fetchone()[0] if "subscriptions" in tables else 0
 mnodes_cnt = cur.execute("SELECT COUNT(*) FROM manual_nodes").fetchone()[0] if "manual_nodes" in tables else 0

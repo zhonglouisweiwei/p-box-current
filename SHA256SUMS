@@ -1,4 +1,4 @@
-448b7d248899ef46b4685b8c1e65ef309077571b42a6ed90895372b39aa6472b  app/VERSION
+184a22021ef4187c4c70cf5288f97713892e23039a84a381697fb8fcd359ba3a  app/VERSION
 0bb98b7a69ce8ee23bc60fec1664f22040a2d44032296e03c8b6573a5d28dd0b  app/bin/frpc
 06babe65a4cbfbbd2dd8e3122d2521d21c0d4f9d34a5e673e0919321ddbb35d7  app/bin/pbox-cfip
 562cd028135052e1efba5e9706dd2d43011b7122ebd568dbeae1018e98a3bae3  app/bin/pbox-cfip-real
@@ -13,7 +13,7 @@ e42e99a110e4d602a436a737529271847b8a5251f347acb8e38b419eed7abb3f  app/data/cf_lo
 30b1f4e054c623d064789aa446c3def23ff67a02e807647e22babb2e01655134  app/data/config_template.json
 1846e33d10b8e3bf20bce4efd49065bd50203e7cd8c5625f0130a701d694b683  app/data/cores/mihomo
 2c34fbfe2c39f61c94c51bad32bccf6cf534282939ac9cd4c742e5b18aeac749  app/data/cores/mihomo-real
-e7ab6a727c8709f022751bb2a53eee0248e1d66b46ce03579de5989fd3400ac7  app/data/cores/sing-box
+521c750974267f12c62a07482f0120f19a0fdde8fc639cf6b4cfccbf899a66de  app/data/cores/sing-box
 5bc16b5291fa14d8c69b377e1baf0b7a982c6e21f8ed4251c3405d87d5249643  app/data/cores/sing-box-1.12.19
 875b0a3b858c43f8c824c5e35dcb9586d724fafcbb07b41ebd8b0a2f01588f95  app/data/cores/sing-box-real
 ee0d4f405f3e94feae7aaf40e8d8cd1adb2c98d2f42b649f2b22a20cf486856b  app/data/cores/sing-box.version
@@ -212,7 +212,7 @@ ef28e1d96146e5d35e0ffea55814ad0ba92171162aee37033156992ff5e247ac  app/frontend/p
 a887b28e2c2b8d13e3de261171801496d6fc5ef23be0251af724512267c02375  app/frontend/panel-20261204-nav/assets/InboundPage-R1W0oG-u.js
 445bea5a38f7bbe4c012deff64a05c4550cd28bec225ffb45ab985a1adcbf054  app/frontend/panel-20261204-nav/assets/LegalPage-9jTiLFg3.js
 59d75c44ce2cdf80eb272029fd1ca6873226f477ef67c5001238e23e5539b7fc  app/frontend/panel-20261204-nav/assets/LoginPage-BfFi5OuD.js
-9fa5f1e97d9dc413abf59414676d27f1783fd4b50aa8cdd5efec656f7ab02a14  app/frontend/panel-20261204-nav/assets/LogsPage-11PZZLSm.js
+eb955e3ba2e61fd1e2299a57f05b091c10231d31571c247ba580ba149e6b7b71  app/frontend/panel-20261204-nav/assets/LogsPage-11PZZLSm.js
 f6b9907a87c6c51470629c43d27763c06124dec906080f842826301b8a7d20cc  app/frontend/panel-20261204-nav/assets/MacOSDialog-B-cByORi.js
 ea3a549d9bba9b02d10f8ee270f9094e4c1ad36cfa962dde15ee981902475a6c  app/frontend/panel-20261204-nav/assets/MacOSTerminal-ChTtH4XM.js
 24cdc25b8a7cfe6002bfe58cbb1001b5d344bdbac09cfb0c910509478cfbc88f  app/frontend/panel-20261204-nav/assets/MessagesPage-BCV3dzoK.js
@@ -250,7 +250,7 @@ caa7e6714da2fa020a0dc268b885efa682303455e9d8f2e24917c1c2d67d7c04  app/frontend/p
 cbf28444a1f294b645eb85bec7f3b6c2e2ffd2af85f374f4896fb9acac974843  app/frontend/panel-20261204-nav/assets/index-CCcaIYdF.js
 de81055dfc678ba09367137f396823d14d0f5f7d66432c71b5bb3ff2c2f190ce  app/frontend/panel-20261204-nav/assets/index-D46Gobhq.js
 3d7d276553a46d2373f6bd9a0e70392e95cc16675677af18e2ad4e2df21d6b97  app/frontend/panel-20261204-nav/assets/index-Ekbi3iXz.js
-f8e4b71aa4ffa36b7f3a4c5b388cb468045b61d7cdc7149c73a595b5888203f8  app/frontend/panel-20261204-nav/assets/index-TAkusMt3.js
+c32896a934ac7fb30ec1c980b16e69530e50e8f5ef1ba50edee20ad9baa034bd  app/frontend/panel-20261204-nav/assets/index-TAkusMt3.js
 35bfe313134571c82f636b18370f24fa3943bb4af324979273942733ff8c2eb4  app/frontend/panel-20261204-nav/assets/index-ZSDl6VOU.js
 934170ced7fc0b28833a6df2b2dad59667d12159db8b9ee97489edc1f0072e78  app/frontend/panel-20261204-nav/assets/index-p7ixTiiQ.js
 085d03b597fb5a71c7243e12c46b19459b9d0142c8eceb05534941f036d59ea1  app/frontend/panel-20261204-nav/assets/networktools-Bm7KtBXg.js
@@ -289,7 +289,7 @@ a9dadf4ad6612b7448b7b7c016fdadf3ec1d0f8ae5762208d03088152e2005be  app/frontend/w
 bedeb7237f9371fd3360375af9854eb5aea6c810d85976faa735dedeb05a652f  app/frontend/wallpapers/sunset-orange.svg
 9ed27c8315cea04faaa5baea6105846abcce55e6e597e4ab4d08b0fae0ee4ebb  app/frontend/wallpapers/tahoe-default.svg
 7d9723993aa7c54e30e811f36a3f1a5f5f2cb64f6c86543d5fc46ded5816e9bf  app/frontend/wireguard-logo.svg
-9c6d1798af220c0639924431ee190ea7aae54cd51dec15c1a12bbb8de2837aff  app/p-box
+ebdc7739680045dfdb234bed82cdb7cbbff2cd7c66f6f6d4f1ab101ee507706e  app/p-box
 37215533b4cfbd8270b6074b6ca585589f0086ee5b0c7ef74d8645e185835970  app/public/apple-touch-icon.png
 cc3a7096b528eb79324590d7ffc45687f5a3739012f41ac372cddfd306c7197c  app/public/bg-glass.jpg
 c8b18c07ebc462395f26cea2795ef622ec4c59c5cd5a9b6a3fd9938e0e7650e4  app/public/brand-icons/alibabacloud.svg
@@ -378,7 +378,7 @@ ef28e1d96146e5d35e0ffea55814ad0ba92171162aee37033156992ff5e247ac  app/public/pan
 a887b28e2c2b8d13e3de261171801496d6fc5ef23be0251af724512267c02375  app/public/panel-20261204-nav/assets/InboundPage-R1W0oG-u.js
 445bea5a38f7bbe4c012deff64a05c4550cd28bec225ffb45ab985a1adcbf054  app/public/panel-20261204-nav/assets/LegalPage-9jTiLFg3.js
 59d75c44ce2cdf80eb272029fd1ca6873226f477ef67c5001238e23e5539b7fc  app/public/panel-20261204-nav/assets/LoginPage-BfFi5OuD.js
-9fa5f1e97d9dc413abf59414676d27f1783fd4b50aa8cdd5efec656f7ab02a14  app/public/panel-20261204-nav/assets/LogsPage-11PZZLSm.js
+eb955e3ba2e61fd1e2299a57f05b091c10231d31571c247ba580ba149e6b7b71  app/public/panel-20261204-nav/assets/LogsPage-11PZZLSm.js
 f6b9907a87c6c51470629c43d27763c06124dec906080f842826301b8a7d20cc  app/public/panel-20261204-nav/assets/MacOSDialog-B-cByORi.js
 ea3a549d9bba9b02d10f8ee270f9094e4c1ad36cfa962dde15ee981902475a6c  app/public/panel-20261204-nav/assets/MacOSTerminal-ChTtH4XM.js
 24cdc25b8a7cfe6002bfe58cbb1001b5d344bdbac09cfb0c910509478cfbc88f  app/public/panel-20261204-nav/assets/MessagesPage-BCV3dzoK.js
@@ -416,7 +416,7 @@ caa7e6714da2fa020a0dc268b885efa682303455e9d8f2e24917c1c2d67d7c04  app/public/pan
 cbf28444a1f294b645eb85bec7f3b6c2e2ffd2af85f374f4896fb9acac974843  app/public/panel-20261204-nav/assets/index-CCcaIYdF.js
 de81055dfc678ba09367137f396823d14d0f5f7d66432c71b5bb3ff2c2f190ce  app/public/panel-20261204-nav/assets/index-D46Gobhq.js
 3d7d276553a46d2373f6bd9a0e70392e95cc16675677af18e2ad4e2df21d6b97  app/public/panel-20261204-nav/assets/index-Ekbi3iXz.js
-f8e4b71aa4ffa36b7f3a4c5b388cb468045b61d7cdc7149c73a595b5888203f8  app/public/panel-20261204-nav/assets/index-TAkusMt3.js
+c32896a934ac7fb30ec1c980b16e69530e50e8f5ef1ba50edee20ad9baa034bd  app/public/panel-20261204-nav/assets/index-TAkusMt3.js
 35bfe313134571c82f636b18370f24fa3943bb4af324979273942733ff8c2eb4  app/public/panel-20261204-nav/assets/index-ZSDl6VOU.js
 934170ced7fc0b28833a6df2b2dad59667d12159db8b9ee97489edc1f0072e78  app/public/panel-20261204-nav/assets/index-p7ixTiiQ.js
 085d03b597fb5a71c7243e12c46b19459b9d0142c8eceb05534941f036d59ea1  app/public/panel-20261204-nav/assets/networktools-Bm7KtBXg.js
@@ -482,9 +482,9 @@ f052f26c89302d28cb46da6968287b12e6c6ae122fb9bdd0be498013abffe401  system/etc/sys
 1154f702151f7711fd94db1e12eff9751bcf394809024f70e65060d35dcbfd60  system/etc/systemd/system/pbox-panel-ingress.service
 2e92365ead07aec6aa98f3d66f053327b49c7163a8d89baad2bbc59d9fe59a9d  system/etc/systemd/system/pbox-version-mock.service
 a43af7061223d40c660cba651c1c0217a8902764a0ae1768f69cdd88357e3ef7  system/usr/local/bin/pbox-sync-update
-2beb9e4a0afd1fda1e498616393bf97a379bc29629df395e02e2f0eb2011ee16  system/usr/local/sbin/pbox-cfg-translate.py
-d78018cf8daf6fe24bf47dcf70b1b51f1b8252cf241d22126d034486a749ecdb  system/usr/local/sbin/pbox-core-gateway.py
+36ffa12388da7f6dd4856d4f6787ee53ffa670c151a98072d71885bec90be4ba  system/usr/local/sbin/pbox-cfg-translate.py
+fc7f6a00d1777ee36253199d470be965b75c3327cd50d4bba0b41cb3ad731957  system/usr/local/sbin/pbox-core-gateway.py
 ce451fa5da2aff029b9fac756a455611e29aba5bc5c91fa5e376f559b6f6513a  system/usr/local/sbin/pbox-core-update.py
 72f7dcf6ed194ec7d634ca382cbf10c60a05cc6d0cfc34e0d2f14b4f2e594295  system/usr/local/sbin/pbox-guard.py
-2b97a57fa89f3ee631aecb7fb129ed87baa4f4b4fd97436198b9615d020d11b9  system/usr/local/sbin/pbox-self-upgrade.py
-0ee44f2aefb8429f3dfbb136dded80edd4ddc9fb92a84abcc744ac6eca89c0ba  system/usr/local/sbin/pbox-version-mock.py
+54736c2472bad3a61c7526977660c7f44b9c10cd220e78410da8cbbdae5d5b66  system/usr/local/sbin/pbox-self-upgrade.py
+89201a05c4e7dd89af15dda0fc5128d72a5d44810aea2a4c7eab408eb59c5d76  system/usr/local/sbin/pbox-version-mock.py

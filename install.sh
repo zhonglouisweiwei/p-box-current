@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# P-BOX v3.2.9 appliance installer
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 

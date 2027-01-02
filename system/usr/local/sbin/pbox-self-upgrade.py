@@ -32,7 +32,7 @@ import urllib.request
 
 DEFAULT_REPO = "zhonglouisweiwei/p-box-current"
 DEFAULT_BRANCH = "main"
-FALLBACK_VERSION = "3.2.8"
+FALLBACK_VERSION = "3.2.9"
 
 MIHOMO_SHIM_BYTES = (
     b"#!/bin/bash\n"
@@ -747,6 +747,129 @@ echo "[OK] Rollback completed from ${SNAP_DIR}"
     write_bytes_atomic(os.path.join(backup_dir, "RESTORE.sh"), restore_script.encode("utf-8"), 0o755)
 
 
+def _is_pending_switch_stale(raw_ts, cutoff_utc):
+    s = str(raw_ts or "").strip()
+    if not s:
+        return True
+    norm = s.replace(" ", "T", 1)
+    if norm.endswith(("Z", "z")):
+        norm = norm[:-1] + "+00:00"
+    norm = re.sub(r"(\.\d{6})\d+", r"\1", norm)
+    try:
+        dt = datetime.datetime.fromisoformat(norm)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        else:
+            dt = dt.astimezone(datetime.timezone.utc)
+        return dt <= cutoff_utc
+    except ValueError:
+        return False
+
+
+def cleanup_stale_sqlite_state(cur, tables):
+    stats = {"node_health": 0, "delay_cache": 0, "switch_log": 0}
+    has_node_tables = ("manual_nodes" in tables) or ("subscription_nodes" in tables)
+    valid_ids = set()
+    valid_names = set()
+    name_to_ids = {}
+    for tbl in ("manual_nodes", "subscription_nodes"):
+        if tbl not in tables:
+            continue
+        cols = {r[1] for r in cur.execute(f"PRAGMA table_info({tbl})")}
+        sel_cols = [c for c in ("id", "name", "protocol_node_name") if c in cols]
+        if not sel_cols:
+            continue
+        for row in cur.execute(f"SELECT {', '.join(sel_cols)} FROM {tbl}").fetchall():
+            rec = dict(zip(sel_cols, row))
+            nid = str(rec.get("id") or "").strip()
+            nname = str(rec.get("name") or "").strip()
+            pname = str(rec.get("protocol_node_name") or "").strip()
+            if nid:
+                valid_ids.add(nid)
+            if nname:
+                valid_names.add(nname)
+                if nid:
+                    name_to_ids.setdefault(nname, set()).add(nid)
+            if pname:
+                valid_names.add(pname)
+                if nid:
+                    name_to_ids.setdefault(pname, set()).add(nid)
+    valid_all = valid_ids | valid_names
+
+    tainted_keys = set()
+    if "node_health" in tables:
+        nh_cols = {r[1] for r in cur.execute("PRAGMA table_info(node_health)")}
+        nh_key = "node_name" if "node_name" in nh_cols else ("node_id" if "node_id" in nh_cols else "")
+        has_err = "error_msg" in nh_cols
+        if nh_key:
+            sel = (
+                f"SELECT {nh_key}, COALESCE(error_msg, '') FROM node_health"
+                if has_err
+                else f"SELECT {nh_key}, '' FROM node_health"
+            )
+            to_del = []
+            for k_val, err_val in cur.execute(sel).fetchall():
+                k_str = str(k_val or "")
+                err_low = str(err_val or "").lower()
+                is_stale_err = (
+                    "no space left on device" in err_low
+                    or "permission denied" in err_low
+                    or "/run/.pbox-singbox-config" in err_low
+                )
+                is_orphan = has_node_tables and (k_str not in valid_all)
+                if is_stale_err:
+                    tainted_keys.add(k_str)
+                    tainted_keys.update(name_to_ids.get(k_str, ()))
+                if is_stale_err or is_orphan:
+                    to_del.append((k_val,))
+            if to_del:
+                cur.executemany(f"DELETE FROM node_health WHERE {nh_key} = ?", to_del)
+                stats["node_health"] = len(to_del)
+
+    if "delay_cache" in tables:
+        dc_cols = {r[1] for r in cur.execute("PRAGMA table_info(delay_cache)")}
+        dc_key = "node_id" if "node_id" in dc_cols else ("node_name" if "node_name" in dc_cols else "")
+        has_dc_err = "error_msg" in dc_cols
+        if dc_key:
+            sel = (
+                f"SELECT {dc_key}, COALESCE(error_msg, '') FROM delay_cache"
+                if has_dc_err
+                else f"SELECT {dc_key}, '' FROM delay_cache"
+            )
+            to_del = []
+            for k_val, err_val in cur.execute(sel).fetchall():
+                k_str = str(k_val or "")
+                err_low = str(err_val or "").lower()
+                is_stale_err = (
+                    k_str in tainted_keys
+                    or "no space left on device" in err_low
+                    or "permission denied" in err_low
+                    or "/run/.pbox-singbox-config" in err_low
+                )
+                is_orphan = has_node_tables and (k_str not in valid_all)
+                if is_stale_err or is_orphan:
+                    to_del.append((k_val,))
+            if to_del:
+                cur.executemany(f"DELETE FROM delay_cache WHERE {dc_key} = ?", to_del)
+                stats["delay_cache"] = len(to_del)
+
+    if "proxy_mode_switch_log" in tables:
+        sw_cols = {r[1] for r in cur.execute("PRAGMA table_info(proxy_mode_switch_log)")}
+        if {"id", "status", "requested_at"} <= sw_cols:
+            cutoff_utc = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1)
+            stale_ids = [
+                (rid,)
+                for rid, req_at in cur.execute(
+                    "SELECT id, requested_at FROM proxy_mode_switch_log WHERE status = 'pending'"
+                ).fetchall()
+                if _is_pending_switch_stale(req_at, cutoff_utc)
+            ]
+            if stale_ids:
+                cur.executemany("DELETE FROM proxy_mode_switch_log WHERE id = ?", stale_ids)
+                stats["switch_log"] = len(stale_ids)
+    return stats
+
+
 def run_safe_db_migrations():
     conn = sqlite3.connect(DB_PATH, timeout=20)
     cur = conn.cursor()
@@ -774,6 +897,14 @@ def run_safe_db_migrations():
         cur.execute(
             "UPDATE mihomo_my_rulesets SET url = REPLACE(url, 'testingcf.jsdelivr.net', 'fastly.jsdelivr.net') "
             "WHERE url LIKE '%testingcf.jsdelivr.net%'"
+        )
+
+    cleaned = cleanup_stale_sqlite_state(cur, tables)
+    if any(cleaned.values()):
+        append_log(
+            "已清理历史残留数据库状态: "
+            f"node_health={cleaned['node_health']}, delay_cache={cleaned['delay_cache']}, "
+            f"pending_switch_log={cleaned['switch_log']}"
         )
 
     conn.commit()
@@ -1320,7 +1451,7 @@ def run_auto_check():
 
 def main():
     parser = argparse.ArgumentParser(description="P-BOX cgroup-isolated self-updater")
-    parser.add_argument("--version", default="", help="Target semver (e.g. 3.2.8)")
+    parser.add_argument("--version", default="", help="Target semver (e.g. 3.2.9)")
     parser.add_argument("--proxy", default=None, help="GitHub proxy prefix or preset ID")
     parser.add_argument("--force-reinstall", action="store_true", help="Allow reinstalling current version")
     parser.add_argument("--auto-check", action="store_true", help="Run scheduled auto-update check")

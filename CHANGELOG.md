@@ -1,5 +1,20 @@
 # Changelog
 
+## [v3.2.9] - 2027-01-02
+
+### 后端日志根因治理、Cloudflare GraphQL 绕过、AI QUIC 兼容与数据库历史脏状态自愈 (Root-Cause Error Elimination, Clean Log Separation & Upgrade DB Hygiene)
+- **消除非 53 端口误嗅探 DNS 解包错误、Cloudflare GraphQL `EOF` 与 AI XTLS-Vision `UDP/443` 报错 (`pbox-cfg-translate.py`)**：
+  - **严格限定 `port: 53` DNS 劫持**：移除无端口约束的 `{"protocol": "dns", "action": "hijack-dns"}` 并确保任何 `hijack-dns` / `dns-out` 规则严格限定在 `port: 53`，由首条 `{"port": 53, "action": "hijack-dns"}` 在 `300ms` 协议嗅探前完整接管 TCP/UDP 53 标准 DNS 请求，彻底消除长连接非 53 端口 UDP 流量被误判为 DNS 后触发 `ERROR router: process DNS packet: unpack request: bad question name: dns: bad rdata / buffer size too small` 的刷屏错误。
+  - **`api.cloudflare.com` 独立分流与 DNS 联动**：新增可配置常量 `CLOUDFLARE_API_OUTBOUND = "direct"`（当目标出站存在于 `outbounds` 时自动在通用代理规则前幂等注入 `domain: ["api.cloudflare.com"] -> CLOUDFLARE_API_OUTBOUND`，并同步注入 `dns-cn` / `dns-proxy` 匹配 DNS 规则），防止后台每 10 秒执行的 `UsageSync` `GetAccountAnalytics` GraphQL 请求经过 Cloudflare Worker 代理节点产生 `EOF` 报错及每日约 8,640 次无效 Worker 请求消耗。
+  - **扩展 AI 域名精准 `UDP:443` QUIC 抑制与 `SET_LOG_DISABLE_COLOR` 兼容开关**：将精准 `inbound: ["tun-in", "mixed-in"], network: "udp", port: 443, protocol: "quic", action: "reject"` 规则扩展覆盖 `chatgpt.com`、`openai.com`、`oaistatic.com`、`oaiusercontent.com`、`claude.ai`、`anthropic.com`、`gemini.google.com`、`generativelanguage.googleapis.com` 与 `googlevideo.com` 并前置至 AI / Google / YouTube 代理规则之前，消除 VLESS Reality (`xtls-rprx-vision`) 节点拒绝 `UDP/443` 报错并引导客户端无缝使用 HTTP/2；保留可选 `SET_LOG_DISABLE_COLOR = False`（默认关闭以兼容 `sing-box-1.12.19` 配置 schema），并在 `--legacy` 与 `1.13+` 双模式下保持双遍字节级 100% 幂等。
+- **`sing-box` 包装层 ANSI 剥离、后端日志致命级分离与前端 `LogsPage` 中性信息渲染**：
+  - 加固 `app/data/cores/sing-box` 临时配置目录权限回退（`/run` 不可写或 `mktemp` 失败时安全回退 `/tmp`），杜绝降权健康检查/延迟探测报 `Permission denied`。
+  - 修复流式日志过滤器未输出去色文本的缺陷，使用 `\x1b\[[0-9;]*[a-zA-Z]` 在写入 `/var/log/pbox-core.log` 与标准输出前彻底剥离全部 ANSI 颜色码；继续将全部非 `OPT` 的 `dns:`、`WARN`、`ERROR`、`FATAL`、`panic` 完整写入 `/var/log/pbox-core.log`（保障 `:9090` DNS 增强统计 100% 准确），同时仅向父进程 `stdout`（面板 `>_ 后端日志` `/ws/backend-logs` 缓冲池）转发核心致命配置/启动/监听异常（`FATAL`、`PANIC`、`panic:`、`decode config`、`start service`、`listen tcp`、`listen udp`、`configure tun`），不再将单连接瞬时超时/重置/NXDOMAIN 刷入永久错误池（实时连接日志仍通过 Clash API `:9091/logs` 在 `Singbox 日志` 面板完整流式展示）。
+  - 同步更新 `app/frontend` 与 `app/public` 中的 `LogsPage-11PZZLSm.js`：前端渲染与复制时兜底剥离 ANSI 控制序列，并在 `后端日志` 视图中自动识别 `[SingBox Outbounds]` / `🔧` / `INFO` 等非错误状态行，采用中性蓝色信息样式（`bg-blue-500/10` + 信息图标）替代全红错误警告样式。
+- **本地守护 HTTP 断连静默与升级数据库历史脏记录自愈**：
+  - 在 `pbox-version-mock.py`（`:8099` / `:8666`）与 `pbox-core-gateway.py`（`:9090`）的请求处理与 `handle_error` 中静默客户端提前关闭连接产生的良性 `BrokenPipeError` / `ConnectionResetError`，避免向 `journalctl` 输出无害堆栈。
+  - 在 `pbox-self-upgrade.py` 与 `sync-pbox.sh` 中新增幂等 SQLite 清理辅助函数：升级时自动删除 `node_health` 与 `delay_cache` 中残留的历史满盘 `no space left on device`、`/run/.pbox-singbox-config Permission denied` 及已不在 `manual_nodes` / `subscription_nodes` 中的孤儿节点记录，并自动清理 `proxy_mode_switch_log` 中超过 1 小时的陈旧 `status='pending'` 记录。
+
 ## [v3.2.8] - 2027-01-01
 
 ### 双核升级防降级加固、DNS/路由幂等优化与 1GB 旁路由内核调优 (Core Shim Hardening, Idempotent DNS/Route Translation & Safe Kernel/NIC Tuning)

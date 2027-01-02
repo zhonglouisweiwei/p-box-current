@@ -531,6 +531,8 @@ class Handler(socketserver.BaseRequestHandler):
                         else:
                             readable.remove(source)
                             destination.shutdown(socket.SHUT_WR)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
         except Exception:
             pass
         finally:
@@ -568,6 +570,12 @@ class Server(socketserver.ThreadingTCPServer):
             super().process_request_thread(request, client_address)
         finally:
             self.slots.release()
+
+    def handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+            return
+        super().handle_error(request, client_address)
 
 
 if __name__ == "__main__":

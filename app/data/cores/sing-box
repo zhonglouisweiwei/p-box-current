@@ -54,9 +54,9 @@ if [[ "$REAL_NAME" = sing-box-1.12.19 && "$cfg_real" != "$MAIN_CONFIG" ]]; then
   exec "$REAL" "$@"
 fi
 
-TMP_BASE=/run
-[[ -w "$TMP_BASE" ]] || TMP_BASE=/tmp
-temporary="$(mktemp "$TMP_BASE/.pbox-singbox-config.XXXXXXXX")"
+TMP_BASE="/run"
+[ -w "$TMP_BASE" ] || TMP_BASE="/tmp"
+temporary="$(mktemp "$TMP_BASE/.pbox-singbox-config.XXXXXXXX" 2>/dev/null || mktemp "/tmp/.pbox-singbox-config.XXXXXXXX")"
 trap 'rm -f -- "$temporary"' EXIT
 if [[ "$REAL_NAME" = sing-box-1.12.19 ]]; then
   /usr/bin/python3 "$TRANSLATOR" "$cfg" "$temporary" --legacy
@@ -80,19 +80,43 @@ try:
 except OSError:
     pass
 
-ansi_re = re.compile(rb"\x1b\[[0-9;]*m")
+ansi_re = re.compile(rb"\x1b\[[0-9;]*[a-zA-Z]")
 chat_toks = (b"inbound/tun[", b"inbound/mixed[", b"outbound/")
-sev_toks = (b"WARN", b"ERROR", b"FATAL", b"panic:", b"goroutine ")
+sev_toks = (b"WARN", b"ERROR", b"FATAL", b"PANIC", b"panic:", b"goroutine ")
+crit_exact = (b"FATAL", b"PANIC", b"panic:", b"goroutine ")
+crit_always_low = (b"decode config", b"start service", b"configure tun")
+crit_bind_low = (b"listen tcp", b"listen udp")
+transient_low = (
+    b"i/o timeout",
+    b"context deadline exceeded",
+    b"connection reset",
+    b"broken pipe",
+    b"eof",
+    b"name_error",
+    b"nxdomain",
+    b"network is unreachable",
+    b"rejected",
+)
 out_alive = True
 np_count = 0
 
-def emit(buf):
+def is_critical_stdout(buf):
+    if any(t in buf for t in crit_exact):
+        return True
+    low = buf.lower()
+    if any(t in low for t in crit_always_low):
+        return True
+    if any(t in low for t in crit_bind_low) and not any(t in low for t in transient_low):
+        return True
+    return False
+
+def emit(buf, forward_stdout=False):
     global out_alive
     try:
         os.write(log_fd, buf)
     except OSError:
         pass
-    if out_alive:
+    if forward_stdout and out_alive:
         try:
             os.write(1, buf)
         except BrokenPipeError:
@@ -116,7 +140,7 @@ try:
         if b"read tun: not pollable" in clean:
             np_count += 1
             if np_count == 1:
-                emit(raw)
+                emit(clean)
             elif np_count % 500 == 0:
                 emit(b"WARN inbound/tun: suppressed %d consecutive read tun: not pollable errors (total %d)\n" % (np_count - 1, np_count))
             continue
@@ -125,14 +149,14 @@ try:
         if b"dns: " in clean:
             if b" OPT " in clean:
                 continue
-            emit(raw)
+            emit(clean)
             continue
         if any(t in clean for t in sev_toks):
-            emit(raw)
+            emit(clean, forward_stdout=is_critical_stdout(clean))
             continue
         if (b"INFO" in clean and any(t in clean for t in chat_toks)) or b"[Tracker]" in clean:
             continue
-        emit(raw)
+        emit(clean, forward_stdout=is_critical_stdout(clean))
 finally:
     if np_count:
         flush_np_summary()

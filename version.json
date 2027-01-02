@@ -1,28 +1,28 @@
 {
-  "version": "3.2.8",
-  "latest": "3.2.8",
-  "latest_version": "3.2.8",
-  "tag_name": "v3.2.8",
-  "tag": "v3.2.8",
-  "published_at": "2027-01-01T04:55:34+08:00",
-  "download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.8/p-box-3.2.8-linux-amd64.tar.gz",
-  "sha256": "8daade8c5e0d0ee683fb32fcd34aa6f6bc791dc8a6568bab740a462de0f04374",
-  "file_size": 72667759,
+  "version": "3.2.9",
+  "latest": "3.2.9",
+  "latest_version": "3.2.9",
+  "tag_name": "v3.2.9",
+  "tag": "v3.2.9",
+  "published_at": "2027-01-02T13:54:06+08:00",
+  "download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.9/p-box-3.2.9-linux-amd64.tar.gz",
+  "sha256": "e155af293f9be6b4015b3e84b783e201d5d2d6a4ac1530b6cc2ae73147cfc11c",
+  "file_size": 72791595,
   "sync_script_url": "https://raw.githubusercontent.com/zhonglouisweiwei/p-box-current/main/sync-pbox.sh",
-  "sync_script_sha256": "69ad3b5d47725b74e9c9d5df50a4a3f6984cc3a4bf6e0739acbed904385cfd07",
-  "release_notes": "P-BOX v3.2.8 社区维护版：\n1. 新增 Mihomo 透明包装层（mihomo -> mihomo-real，兼容单参数 version 探针）与升级防降级保护：升级/同步自动原子保留现网已安装的更高版本 Mihomo ELF 核心，在线下载/重装/自动更新统一文件锁并强制校验 x86-64 ELF、-v 与 -t 配置兼容性，失败自动回滚；同步将 config_template.json 全部 23 处 testingcf.jsdelivr.net 迁移为 fastly.jsdelivr.net；\n2. 加固 pbox-cfip L7 目标复核与定时替换应用闭环：启用真实目标 TLS 证书校验并剔除 HTTP 530 源站异常 IP 与连接失败候选；在 /run/pbox-sched-apply.json (0600) 持久化定时优选应用游标与乱序完成集合，配合 127.0.0.1:8666 互斥去重窗口与 200 确认提交，同时按需补齐 /etc/nginx/sites-available/pbox 预览符号链接；\n3. 升级 pbox-cfg-translate.py 幂等翻译器与 sing-box 流式日志降噪：自动为缺失 ALPN 的 WS+TLS 出站补齐 http/1.1、为 proxy 选择器补齐默认 proxy-main、1.13+ 模式按严格白名单重建 urltest；精准拦截 googlevideo.com UDP 443 QUIC、收敛 300ms 嗅探超时（1.12 模式保留入站 sniff_override_destination 兼容 Cloudflare Worker 域名拨号并为 steam-cdn-direct 绑定 dns-steam-cn 本地解析器，1.13+ 自动剥离弃用入站嗅探字段）、净化引导域名清单、前置 RFC 9462 resolver.arpa/私网反查预定义 DNS 规则并对齐国内规则集至 dns-cn（缓存提升至 4096）、对齐 tun-in MTU 1500 与 dns-in TCP/UDP，并在 sing-box 包装层过滤 INFO 连接流水及限流 read tun: not pollable 异常；\n4. 收敛 1GB 内存安全 sysctl.d 参数（消除三文件冲突键、保留内核原生 tcp_mem 阈值、全局关闭单臂旁路由 ICMP Redirect）并新增 pbox-nic-tune.service 动态识别物理默认路由 vmxnet3 网卡安全提升环形缓冲区至 RX 2048 / TX 1024。",
+  "sync_script_sha256": "ad203e30b8cf9cfde02b756edc333e64b52945c5db177f8387b106ccb43145f4",
+  "release_notes": "P-BOX v3.2.9 社区维护版：\n1. 根除路由层 DNS 解包红色错误刷屏：在 pbox-cfg-translate.py 中移除无端口限制的 protocol=dns hijack-dns 并强制所有 hijack-dns / dns-out 规则严格约束于 port 53（由首条 port 53 -> hijack-dns 在 300ms 嗅探前统一拦截标准 DNS，彻底消除长连接非 53 端口 UDP 流量误入 DNS 解析器触发的 bad question name / bad rdata / buffer size too small 报错）；\n2. 修复 Cloudflare 账号用量同步 EOF 与 AI XTLS-Vision UDP/443 拒绝报错：新增可配置 CLOUDFLARE_API_OUTBOUND（默认 direct，联动注入 api.cloudflare.com 路由与 dns-cn/dns-proxy 解析规则），避免后台 10 秒 GetAccountAnalytics GraphQL 轮询经 Cloudflare Worker 节点触发 EOF 及消耗每日约 8,640 次 Worker 请求；将精准 UDP:443 QUIC 拒绝规则扩展至 ChatGPT / OpenAI / Claude / Anthropic / Gemini 与 googlevideo.com 并前置到 AI/Google/YouTube 代理规则前，引导客户端平滑走 TCP HTTP/2；\n3. 核心包装层 ANSI 剥离、后端日志致命级分层与前端 LogsPage 优化：加固 sing-box 临时配置 /run -> /tmp 权限安全回退；在流式日志过滤器落盘前剥离全部 ANSI 转义码，保持 /var/log/pbox-core.log 及 :9090 DNS 统计 100% 完整，同时仅向父进程 stdout（面板后端日志 300 条缓冲池）转发核心致命生命周期/配置/端口监听错误；同步更新前端 LogsPage 剥离 ANSI 控制码并将 [SingBox Outbounds] / INFO 等状态行渲染为中性蓝色信息样式，静默本地守护 HTTP 断连 BrokenPipeError / ConnectionResetError；\n4. 升级数据库脏状态自愈：在 pbox-self-upgrade.py 与 sync-pbox.sh 中新增幂等 SQLite 清理器，自动清除 node_health 与 delay_cache 中残留的历史满盘 ENOSPC、Permission denied 及孤儿节点记录，并清理 proxy_mode_switch_log 中超过 1 小时的陈旧 pending 记录。",
   "assets": [
     {
-      "name": "p-box-3.2.8-linux-amd64.tar.gz",
-      "browser_download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.8/p-box-3.2.8-linux-amd64.tar.gz",
-      "size": 72667759,
-      "sha256": "8daade8c5e0d0ee683fb32fcd34aa6f6bc791dc8a6568bab740a462de0f04374"
+      "name": "p-box-3.2.9-linux-amd64.tar.gz",
+      "browser_download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.9/p-box-3.2.9-linux-amd64.tar.gz",
+      "size": 72791595,
+      "sha256": "e155af293f9be6b4015b3e84b783e201d5d2d6a4ac1530b6cc2ae73147cfc11c"
     },
     {
       "name": "sync-pbox.sh",
-      "browser_download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.8/sync-pbox.sh",
-      "size": 50309,
-      "sha256": "69ad3b5d47725b74e9c9d5df50a4a3f6984cc3a4bf6e0739acbed904385cfd07"
+      "browser_download_url": "https://github.com/zhonglouisweiwei/p-box-current/releases/download/v3.2.9/sync-pbox.sh",
+      "size": 54815,
+      "sha256": "ad203e30b8cf9cfde02b756edc333e64b52945c5db177f8387b106ccb43145f4"
     }
   ]
 }

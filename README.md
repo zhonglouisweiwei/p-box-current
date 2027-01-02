@@ -4,12 +4,17 @@
 
 | 组件 | 当前版本 |
 | --- | --- |
-| P-BOX 面板 | 3.2.8 |
+| P-BOX 面板 | 3.2.9 |
 | sing-box | 1.12.19，P-BOX 兼容构建 |
 | Mihomo | 1.19.34（随包基线，升级自动保留现网更高版本并通过透明包装层兼容 `version` 探针） |
 
-## 当前版本（v3.2.8）
+## 当前版本（v3.2.9）
 
+- **v3.2.9 核心修复**：
+  - **消除非 53 端口 UDP 误劫持导致的 DNS 解包红色错误刷屏 (`pbox-cfg-translate.py`)**：移除无端口限制的 `{"protocol": "dns", "action": "hijack-dns"}` 并强制所有 `hijack-dns` / `dns-out` 路由规则严格限定于 `port: 53`（由首条 `port 53 -> hijack-dns` 在 `300ms` 嗅探前统一接管标准 DNS，彻底根除长连接非 53 端口 UDP 流被误嗅探送入 DNS 解析器导致的 `router: process DNS packet: unpack request: bad question name: dns: bad rdata / buffer size too small` 报错）。
+  - **修复 Cloudflare 账号用量同步 `EOF` 与 AI 域名 XTLS-Vision `UDP/443` 拒绝报错 (`pbox-cfg-translate.py`)**：新增可调常量 `CLOUDFLARE_API_OUTBOUND`（默认 `"direct"`，自动联动注入 `api.cloudflare.com -> dns-cn / dns-proxy` 解析规则与前置路由规则），避免后台 10 秒轮询的 `GetAccountAnalytics` GraphQL 请求穿透 Cloudflare Worker 节点触发 `EOF` 并额外消耗每日约 8,640 次 Worker 配额；将精准 `UDP:443` QUIC 拒绝规则从 `googlevideo.com` 扩展至 ChatGPT / OpenAI / Claude / Anthropic / Gemini 核心域名并前置到 AI / Google / YouTube 代理组之前，使客户端平滑切换至 TCP HTTP/2，消除 VLESS Reality (`xtls-rprx-vision`) `UDP/443` 拒绝报错。
+  - **核心包装层 ANSI 转义码净化、后端错误日志精准分层与前端日志渲染优化 (`sing-box` shim & `LogsPage`)**：在 `sing-box` 透明包装层加固 `/run` 不可写时自动回退 `/tmp` 的临时配置安全创建逻辑；在无阻塞流式过滤器中于落盘前彻底剥离全部 ANSI 颜色转义序列（保持 `/var/log/pbox-core.log` 及 `:9090` DNS 统计、告警与错误记录 100% 完整），仅向父进程 `stdout`（即面板 `>_ 后端日志` 300 条永久缓冲池）转发核心致命生命周期与配置/端口绑定异常（`FATAL` / `PANIC` / `decode config` / `start service` / `listen tcp|udp` / `configure tun`），避免单连接瞬时超时刷红后台日志（实时连接级日志仍完整通过 `:9091/logs` 推送至顶部 `Singbox 日志`）；同步更新前端 `LogsPage` 剥离残留 ANSI 控制码，并将 `[SingBox Outbounds]` / `🔧` / `INFO` 等信息状态行渲染为中性蓝色信息样式；静默 `pbox-version-mock` 与 `pbox-core-gateway` 中浏览器断开连接触发的良性 `BrokenPipeError` / `ConnectionResetError` 堆栈。
+  - **升级状态自愈清理 (`pbox-self-upgrade.py` & `sync-pbox.sh`)**：在面板自更新与一键同步脚本中新增幂等 SQLite 状态清理器，自动移除 `node_health` 与 `delay_cache` 中历史遗留的 `no space left on device`、`/run/.pbox-singbox-config Permission denied` 及已删除孤儿节点记录，并清理 `proxy_mode_switch_log` 中超过 1 小时的陈旧 `pending` 记录。
 - **v3.2.8 核心修复**：
   - **Mihomo 透明包装层与不降级核心升级保护**：将随包 Mihomo ELF 拆分为 `mihomo-real` + `0755` `mihomo` 包装脚本（单参数 `version` 自动映射 `-v`）；升级与同步时若检测到线上已是更新版本 ELF 核心，自动原子迁移保留至 `mihomo-real` 绝不回退；在 `pbox-version-mock` 与 `pbox-core-update` 中统一安装锁、x86-64 ELF 与 `-v` / `-t` 配置预检、失败自动回滚 `mihomo-real` 及非活动核心免重启保护；将 `app/data/config_template.json` 全部 23 处 `testingcf.jsdelivr.net` 切换为 `fastly.jsdelivr.net` 并提供幂等无损迁移（完整保留自定义规则源与用户设置）。
   - **Cloudflare 优选 HTTP `530` 源站异常拦截、定时应用持久化游标与 Nginx 预览别名**：`pbox-cfip` 新增真实目标 TLS 证书校验并将 HTTP `530`（源站不可达）与 `Error 1034/1003/1000` 及连接失败统一拦截，禁止回退至失效候选 IP；加固 `scheduled_scan_apply_watcher` 将已应用游标与乱序完成集合持久化至 `/run/pbox-sched-apply.json`（`0600`），配合 `:8666` 并发锁与短窗口去重，仅在确认 `/api/proxy/apply` 返回 `200` 后推进游标，且仅在无启用任务与无待办替换时进入 `60s` 低功耗轮询；自动按需补齐 `/etc/nginx/sites-available/pbox -> p-box` 相对符号链接以支持面板 Nginx 预览。
